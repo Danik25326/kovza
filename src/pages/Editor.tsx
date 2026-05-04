@@ -251,7 +251,7 @@ export default function Editor() {
             }}><ImgIcon className="w-4 h-4 mr-1" />Картинка</Button>
             <div className="flex-1" />
             <span className="text-xs text-muted-foreground">Слайд {currentIdx + 1} / {slides.length}</span>
-            <Button size="sm" variant="ghost" onClick={() => setPreviewKey(k => k + 1)}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
+            <Button size="sm" variant="ghost" onClick={playEditorPreview}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
           </div>
 
           <div ref={canvasContainerRef} className="flex-1 relative overflow-auto" style={{ background: "var(--gradient-mesh), hsl(var(--muted))" }}>
@@ -259,7 +259,7 @@ export default function Editor() {
               <div className="absolute inset-0 flex items-center justify-center p-5">
                 <div style={{ width: 1920 * scale, height: 1080 * scale, position: "relative" }}>
                   {/* preview-animated layer */}
-                  <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+                  <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", opacity: previewing ? 1 : 0, pointerEvents: "none" }}>
                     <SlideRenderer slide={currentSlide} animated />
                   </div>
                   {/* edit interaction layer */}
