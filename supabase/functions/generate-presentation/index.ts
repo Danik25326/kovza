@@ -96,6 +96,60 @@ const deckTool = {
   },
 };
 
+function normalizeObject(raw: any, index: number) {
+  const safe = { ...raw };
+  safe.id = crypto.randomUUID().slice(0, 8);
+  safe.x = clampNumber(safe.x, 0, 1820, 120 + index * 24);
+  safe.y = clampNumber(safe.y, 0, 980, 120 + index * 24);
+  safe.width = clampNumber(safe.width, 40, 1920 - safe.x, 520);
+  safe.height = clampNumber(safe.height, 24, 1080 - safe.y, 120);
+  safe.rotation = Number(safe.rotation || 0);
+  safe.animation = {
+    type: ["fadeIn", "slideUp", "slideLeft", "slideRight", "zoomIn", "bounceIn", "rotateIn", "typewriter", "slideDown"].includes(safe.animation?.type) ? safe.animation.type : "fadeIn",
+    category: safe.animation?.category || "entrance",
+    delay: Number(safe.animation?.delay || 0),
+    duration: clampNumber(safe.animation?.duration, 150, 2500, 650),
+    order: Number.isFinite(Number(safe.animation?.order)) ? Number(safe.animation.order) : index,
+    trigger: "click",
+  };
+  if (safe.type === "text") {
+    return { ...safe, content: String(safe.content || ""), fontSize: clampNumber(safe.fontSize, 14, 150, 48), fontWeight: String(safe.fontWeight || "700"), color: safe.color || "#0f172a", align: ["left", "center", "right"].includes(safe.align) ? safe.align : "left", fontFamily: safe.fontFamily || "Inter" };
+  }
+  if (safe.type === "shape") {
+    return { ...safe, shape: ["circle", "rect", "blob", "triangle", "line", "star"].includes(safe.shape) ? safe.shape : "rect", color: safe.color || "#6366f1" };
+  }
+  return null;
+}
+
+function clampNumber(value: any, min: number, max: number, fallback: number) {
+  const n = Number(value);
+  return Math.max(min, Math.min(max, Number.isFinite(n) ? n : fallback));
+}
+
+async function persistDeck(supabase: any, userId: string, deck: any, slideCount: number) {
+  const title = String(deck?.title || "AI презентація").slice(0, 120);
+  const theme = deck?.theme || { primary: "#6366f1", background: "#ffffff", text: "#0f172a", font: "Inter" };
+  const { data: presentation, error: pError } = await supabase.from("presentations").insert({ owner_id: userId, title, theme }).select().single();
+  if (pError) throw pError;
+
+  const slides = (Array.isArray(deck?.slides) ? deck.slides : []).slice(0, slideCount).map((slide: any, i: number) => {
+    const normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : []).map(normalizeObject).filter(Boolean);
+    const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
+    return {
+      presentation_id: presentation.id,
+      position: i,
+      background,
+      objects: normalizedObjects,
+      transition: { type: "fade", duration: 500 },
+      notes: slide.notes || slide.imagePrompt || "",
+    };
+  });
+  if (!slides.length) throw new Error("AI не повернув слайди. Спробуйте ще раз.");
+  const { error: sError } = await supabase.from("slides").insert(slides);
+  if (sError) throw sError;
+  return { presentationId: presentation.id };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
