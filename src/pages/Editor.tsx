@@ -33,7 +33,9 @@ export default function Editor() {
   const [rightTab, setRightTab] = useState("props");
   const [shareOpen, setShareOpen] = useState(false);
   const [previewKey, setPreviewKey] = useState(0);
+  const [previewing, setPreviewing] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const clipboardRef = useRef<SlideObject | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
 
   const currentSlide = slides[currentIdx];
@@ -142,6 +144,12 @@ export default function Editor() {
     if (!o) return;
     const copy = { ...o, id: nanoid(8), x: o.x + 30, y: o.y + 30 };
     addObject(copy as SlideObject);
+  }
+
+  function playEditorPreview() {
+    setPreviewKey(k => k + 1);
+    setPreviewing(true);
+    window.setTimeout(() => setPreviewing(false), 4500);
   }
 
   async function addSlide() {
