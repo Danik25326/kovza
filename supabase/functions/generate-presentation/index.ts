@@ -166,7 +166,12 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const imageResults = await Promise.allSettled(rawSlides.map((slide: any) => generateSlideImage(slide.imagePrompt || `${title}, modern presentation illustration`)));
   const slides = rawSlides.map((slide: any, i: number) => {
     const generatedImage = imageResults[i].status === "fulfilled" ? imageResults[i].value : null;
-    const normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : []).map(normalizeObject).filter(Boolean);
+    let normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : [])
+      .map((o: any, idx: number) => normalizeObject(o, idx))
+      .filter(Boolean) as any[];
+    if (normalizedObjects.length === 0) {
+      normalizedObjects = buildFallbackObjects(title, slide, i);
+    }
     if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
     const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
     return {
@@ -182,6 +187,30 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const { error: sError } = await supabase.from("slides").insert(slides);
   if (sError) throw sError;
   return { presentationId: presentation.id };
+}
+
+function buildFallbackObjects(title: string, slide: any, i: number): any[] {
+  const heading = slide.layout === "hero" || i === 0 ? title : (slide.notes || `Розділ ${i + 1}`);
+  const subtitle = slide.imagePrompt ? `✨ ${slide.imagePrompt.slice(0, 120)}` : "Натисніть, щоб додати текст";
+  return [
+    {
+      id: crypto.randomUUID().slice(0, 8), type: "shape", shape: "blob",
+      x: 80, y: 80, width: 360, height: 360, color: "#6366f133", rotation: -8,
+      animation: { type: "fadeIn", category: "entrance", delay: 0, duration: 600, order: 1, trigger: "click" },
+    },
+    {
+      id: crypto.randomUUID().slice(0, 8), type: "text", content: heading,
+      x: 120, y: 280, width: 1100, height: 220,
+      fontSize: 96, fontWeight: "900", color: "#0f172a", align: "left", fontFamily: "Inter",
+      animation: { type: "slideUp", category: "entrance", delay: 0, duration: 700, order: 2, trigger: "click" },
+    },
+    {
+      id: crypto.randomUUID().slice(0, 8), type: "text", content: subtitle,
+      x: 120, y: 540, width: 1000, height: 160,
+      fontSize: 36, fontWeight: "500", color: "#475569", align: "left", fontFamily: "Inter",
+      animation: { type: "slideRight", category: "entrance", delay: 0, duration: 600, order: 3, trigger: "click" },
+    },
+  ];
 }
 
 async function generateSlideImage(prompt: string): Promise<string | null> {
