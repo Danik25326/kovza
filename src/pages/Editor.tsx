@@ -190,12 +190,16 @@ export default function Editor() {
 
   // Hotkeys
   useHotkeys({
-    "delete": () => selectedObjId && deleteObject(selectedObjId),
-    "backspace": () => selectedObjId && deleteObject(selectedObjId),
-    "mod+d": (e) => { e.preventDefault(); selectedObjId && duplicateObject(selectedObjId); },
+    "delete": () => !readOnly && selectedObjId && deleteObject(selectedObjId),
+    "backspace": () => !readOnly && selectedObjId && deleteObject(selectedObjId),
+    "mod+c": (e) => { e.preventDefault(); if (selectedObj) clipboardRef.current = selectedObj; },
+    "mod+x": (e) => { e.preventDefault(); if (!readOnly && selectedObj) { clipboardRef.current = selectedObj; deleteObject(selectedObj.id); } },
+    "mod+v": (e) => { e.preventDefault(); if (!readOnly && clipboardRef.current) addObject({ ...clipboardRef.current, id: nanoid(8), x: clipboardRef.current.x + 36, y: clipboardRef.current.y + 36 } as SlideObject); },
+    "mod+d": (e) => { e.preventDefault(); !readOnly && selectedObjId && duplicateObject(selectedObjId); },
     "mod+m": (e) => { e.preventDefault(); addSlide(); },
     "escape": () => setSelectedObjId(null),
     "f5": (e) => { e.preventDefault(); navigate(`/present/${id}${shareToken ? `?share=${shareToken}` : ""}`); },
+    "mod+s": (e) => { e.preventDefault(); currentSlide && queueSave(currentSlide); toast.success("Збережено"); },
     "arrowright": () => !selectedObjId && setCurrentIdx((i) => Math.min(i + 1, slides.length - 1)),
     "arrowleft": () => !selectedObjId && setCurrentIdx((i) => Math.max(i - 1, 0)),
   });
