@@ -12,7 +12,7 @@ export default function Present() {
   const navigate = useNavigate();
   const [slides, setSlides] = useState<Slide[]>([]);
   const [idx, setIdx] = useState(0);
-  const [step, setStep] = useState(-1);
+  const [step, setStep] = useState(0);
   const [scale, setScale] = useState(1);
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export default function Present() {
   const slide = slides[idx];
   const animatedCount = useMemo(() => (slide?.objects || []).filter((o) => o.animation).length, [slide]);
 
-  useEffect(() => { setStep(-1); }, [idx]);
+  useEffect(() => { setStep(0); }, [idx]);
 
   const next = useCallback(() => {
     if (step < animatedCount - 1) { setStep((s) => s + 1); return; }
@@ -43,7 +43,7 @@ export default function Present() {
   }, [animatedCount, slides.length, step]);
 
   const prev = useCallback(() => {
-    if (step >= 0) { setStep((s) => s - 1); return; }
+    if (step > 0) { setStep((s) => s - 1); return; }
     setIdx(i => Math.max(i - 1, 0));
   }, [step]);
 
@@ -74,7 +74,7 @@ export default function Present() {
       </AnimatePresence>
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-white/10 backdrop-blur rounded-full px-3 py-2" onClick={(e) => e.stopPropagation()}>
         <Button variant="ghost" size="icon" onClick={prev} disabled={idx === 0} className="text-white hover:bg-white/20"><ChevronLeft /></Button>
-        <span className="text-white text-sm tabular-nums">{idx + 1} / {slides.length}{animatedCount ? ` · ${Math.max(0, step + 1)}/${animatedCount}` : ""}</span>
+        <span className="text-white text-sm tabular-nums">{idx + 1} / {slides.length}{animatedCount ? ` · ${Math.min(step + 1, animatedCount)}/${animatedCount}` : ""}</span>
         <Button variant="ghost" size="icon" onClick={next} disabled={idx >= slides.length - 1} className="text-white hover:bg-white/20"><ChevronRight /></Button>
         <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="text-white hover:bg-white/20"><X /></Button>
       </div>
