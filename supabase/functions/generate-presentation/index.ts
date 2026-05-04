@@ -53,6 +53,35 @@ const SYSTEM_PROMPT = `Ти — артдиректор сучасного ген
 
 Анімації: entrance для поетапного відкриття: fadeIn, slideUp, slideLeft, slideRight, zoomIn, bounceIn, rotateIn, typewriter. order починай з 0 на кожному слайді.`;
 
+const objectSchema = {
+  type: "object",
+  properties: {
+    type: { type: "string", enum: ["text", "shape"] },
+    content: { type: "string", description: "Текст об'єкта (для type=text). Короткі фрази, можна з емодзі." },
+    shape: { type: "string", enum: ["circle", "rect", "blob", "triangle", "star"], description: "Форма (для type=shape)" },
+    x: { type: "number", description: "0..1820" },
+    y: { type: "number", description: "0..980" },
+    width: { type: "number" },
+    height: { type: "number" },
+    fontSize: { type: "number", description: "14..140" },
+    fontWeight: { type: "string", enum: ["300", "400", "600", "700", "800", "900"] },
+    color: { type: "string", description: "HEX, напр. #0f172a" },
+    align: { type: "string", enum: ["left", "center", "right"] },
+    rotation: { type: "number" },
+    animation: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["fadeIn", "slideUp", "slideDown", "slideLeft", "slideRight", "zoomIn", "bounceIn", "rotateIn", "typewriter"] },
+        delay: { type: "number" },
+        duration: { type: "number" },
+        order: { type: "number", description: "Порядок появи на слайді, починай з 0" },
+      },
+      required: ["type", "order"],
+    },
+  },
+  required: ["type", "x", "y", "width", "height", "animation"],
+};
+
 const deckTool = {
   type: "function",
   function: {
@@ -74,6 +103,7 @@ const deckTool = {
         },
         slides: {
           type: "array",
+          minItems: 3,
           items: {
             type: "object",
             properties: {
@@ -84,7 +114,7 @@ const deckTool = {
                 required: ["type", "value"],
               },
               imagePrompt: { type: "string" },
-              objects: { type: "array", items: { type: "object" } },
+              objects: { type: "array", minItems: 3, items: objectSchema, description: "Мінімум 3 об'єкти: великий заголовок, підзаголовок/опис, акцентна фігура чи додатковий текст." },
               notes: { type: "string" },
             },
             required: ["layout", "background", "imagePrompt", "objects"],
