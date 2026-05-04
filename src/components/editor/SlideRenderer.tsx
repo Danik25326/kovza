@@ -39,7 +39,7 @@ function getAnimVariants(obj: SlideObject) {
 function ObjectView({ obj, animated, selected, onSelect, editable }: { obj: SlideObject; animated: boolean; selected: boolean; onSelect: () => void; editable: boolean }) {
   const variants = animated ? getAnimVariants(obj) : undefined;
   const a = obj.animation;
-  const transition = a ? { delay: (a.delay + a.order * 300) / 1000, duration: a.duration / 1000, ease: "easeOut" } : undefined;
+  const transition = a ? { delay: (a.delay + a.order * 300) / 1000, duration: a.duration / 1000, ease: "easeOut" as const } : undefined;
 
   const style: React.CSSProperties = {
     position: "absolute",
