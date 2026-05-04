@@ -264,7 +264,7 @@ export default function Editor() {
                   </div>
                   {/* edit interaction layer */}
                   {!readOnly && (
-                    <div onMouseDown={() => setSelectedObjId(null)} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", width: 1920, height: 1080 }}>
+                    <div onMouseDown={() => setSelectedObjId(null)} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", width: 1920, height: 1080, opacity: previewing ? 0 : 1, pointerEvents: previewing ? "none" : "auto" }}>
                       {currentSlide.objects.map((o) => (
                         <DraggableObject key={o.id} obj={o} selected={selectedObjId === o.id} onSelect={() => setSelectedObjId(o.id)} onUpdate={(p) => updateObject(o.id, p)} onDelete={() => deleteObject(o.id)} scale={scale} />
                       ))}
