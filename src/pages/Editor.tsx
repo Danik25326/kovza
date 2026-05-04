@@ -288,7 +288,7 @@ export default function Editor() {
               <PropertiesPanel obj={selectedObj} onUpdate={(p) => selectedObjId && updateObject(selectedObjId, p)} onDelete={() => selectedObjId && deleteObject(selectedObjId)} onDuplicate={() => selectedObjId && duplicateObject(selectedObjId)} />
             </TabsContent>
             <TabsContent value="anim" className="flex-1 overflow-y-auto m-0">
-              <AnimationsPanel obj={selectedObj} onUpdate={(p) => selectedObjId && updateObject(selectedObjId, p)} allObjects={currentSlide?.objects || []} onPreview={() => setPreviewKey(k => k + 1)} />
+              <AnimationsPanel obj={selectedObj} onUpdate={(p) => selectedObjId && updateObject(selectedObjId, p)} allObjects={currentSlide?.objects || []} onPreview={playEditorPreview} />
             </TabsContent>
             <TabsContent value="slide" className="flex-1 overflow-y-auto m-0 p-4 space-y-3">
               <Label className="text-xs">Фон</Label>
