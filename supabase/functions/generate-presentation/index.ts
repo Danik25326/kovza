@@ -132,8 +132,12 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const { data: presentation, error: pError } = await supabase.from("presentations").insert({ owner_id: userId, title, theme }).select().single();
   if (pError) throw pError;
 
-  const slides = (Array.isArray(deck?.slides) ? deck.slides : []).slice(0, slideCount).map((slide: any, i: number) => {
+  const rawSlides = (Array.isArray(deck?.slides) ? deck.slides : []).slice(0, slideCount);
+  const imageResults = await Promise.allSettled(rawSlides.map((slide: any) => generateSlideImage(slide.imagePrompt || `${title}, modern presentation illustration`)));
+  const slides = rawSlides.map((slide: any, i: number) => {
+    const generatedImage = imageResults[i].status === "fulfilled" ? imageResults[i].value : null;
     const normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : []).map(normalizeObject).filter(Boolean);
+    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
     const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
     return {
       presentation_id: presentation.id,
@@ -148,6 +152,39 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const { error: sError } = await supabase.from("slides").insert(slides);
   if (sError) throw sError;
   return { presentationId: presentation.id };
+}
+
+async function generateSlideImage(prompt: string): Promise<string | null> {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  if (!LOVABLE_API_KEY || !prompt) return null;
+  const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "google/gemini-2.5-flash-image",
+      messages: [{ role: "user", content: `Modern 16:9 presentation visual, clean professional illustration/photo collage, no text, vivid but tasteful, high quality: ${prompt}` }],
+      modalities: ["image", "text"],
+    }),
+  });
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  return data.choices?.[0]?.message?.images?.[0]?.image_url?.url || null;
+}
+
+function createImageObject(src: string, layout: string, slideIndex: number) {
+  const rightSide = ["split-left", "asymmetric", "stats"].includes(layout) || slideIndex % 2 === 0;
+  return {
+    id: crypto.randomUUID().slice(0, 8),
+    type: "image",
+    src,
+    x: rightSide ? 1080 : 120,
+    y: 150,
+    width: 690,
+    height: 720,
+    fit: "cover",
+    rotation: rightSide ? -2 : 2,
+    animation: { type: "zoomIn", category: "entrance", delay: 0, duration: 700, order: 0, trigger: "click" },
+  };
 }
 
 serve(async (req) => {
