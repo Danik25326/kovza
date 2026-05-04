@@ -100,60 +100,54 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { topic, slideCount = 8 } = await req.json();
+    const { topic, slideCount = 8, audience = "" } = await req.json();
     if (!topic) throw new Error("Тема обов'язкова");
 
-    const KIMI_API_KEY = Deno.env.get("KIMI_API_KEY");
-    if (!KIMI_API_KEY) throw new Error("KIMI_API_KEY не налаштовано");
+    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+    const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+    const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!LOVABLE_API_KEY) throw new Error("Lovable AI не налаштовано");
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("Backend не налаштовано");
 
-    const response = await fetch("https://api.moonshot.ai/v1/chat/completions", {
+    const authHeader = req.headers.get("Authorization") || "";
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { Authorization: authHeader } } });
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
+      return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${KIMI_API_KEY}`,
+        Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "kimi-k2-0905-preview",
+        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: `Тема: ${topic}\nКількість слайдів: ${slideCount}\nПоверни лише JSON.` },
+          { role: "user", content: `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\nЗроби різноманітні слайди з imagePrompt, декоративними фігурами, діаграмами та click-анімаціями для кожного важливого об'єкта.` },
         ],
         temperature: 0.8,
-        response_format: { type: "json_object" },
+        tools: [deckTool],
+        tool_choice: { type: "function", function: { name: "create_presentation_deck" } },
       }),
     });
 
     if (!response.ok) {
+      if (response.status === 429) return new Response(JSON.stringify({ error: "Lovable AI зараз перевантажений. Спробуйте ще раз за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 402) return new Response(JSON.stringify({ error: "Закінчилися кредити Lovable AI. Поповніть Usage у workspace settings." }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       const errText = await response.text();
-      console.error("Kimi error:", response.status, errText);
-      // Fallback to moonshot.cn
-      const fallback = await fetch("https://api.moonshot.cn/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${KIMI_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "moonshot-v1-32k",
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: `Тема: ${topic}\nКількість слайдів: ${slideCount}\nПоверни лише JSON.` },
-          ],
-          temperature: 0.8,
-          response_format: { type: "json_object" },
-        }),
-      });
-      if (!fallback.ok) {
-        const t = await fallback.text();
-        throw new Error(`Kimi API: ${fallback.status} ${t}`);
-      }
-      const data = await fallback.json();
-      const content = data.choices[0].message.content;
-      return new Response(content, {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      console.error("Lovable AI error:", response.status, errText);
+      throw new Error(`Lovable AI: ${response.status}`);
     }
 
     const data = await response.json();
-    const content = data.choices[0].message.content;
-    return new Response(content, {
+    const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+    const deck = typeof args === "string" ? JSON.parse(args) : args;
+    const { presentationId } = await persistDeck(supabase, user.id, deck, Math.max(3, Math.min(15, Number(slideCount) || 8)));
+
+    return new Response(JSON.stringify({ presentationId, title: deck.title }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
