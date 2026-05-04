@@ -1,20 +1,23 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const SYSTEM_PROMPT = `Ти — експертний дизайнер презентацій. Створюй структуровані презентації українською мовою у форматі JSON.
+const SYSTEM_PROMPT = `Ти — артдиректор сучасного генератора презентацій рівня Tome/Gamma/Canva. Створи українською мовою готову презентацію як JSON-структуру.
 
-Кожен слайд має РІЗНОМАНІТНИЙ креативний layout (НЕ просто текст по центру). Використовуй:
-- Різні позиції тексту (зліва, справа, кути, асиметрія)
-- Різні розміри (великі hero-заголовки 80-120px, акценти, дрібні підписи)
-- Емодзі та символи 🎯✨📊💡🚀
-- Різні фони (градієнти, кольорові блоки)
-- Іконки/декоративні фігури
+Жорсткі правила дизайну:
+- НЕ роби білий фон із простим текстом. Кожен слайд має виглядати як дизайнерський постер/інфографіка.
+- Кожен слайд має різну композицію: hero, split, asymmetric, stats, timeline, cards, quote, diagram.
+- Додавай картинки/візуальні блоки, діаграми з фігур, великі числа, бейджі, емодзі, акцентні кольорові плями.
+- Текст не має бути як документ: короткі фрази, різні розміри, різні позиції, ієрархія.
+- Канва 1920x1080. Об'єкти не повинні виходити за межі слайду.
+- Для КОЖНОГО важливого об'єкта додай animation з trigger:"click" і послідовним order. Учитель відкриває інформацію поступово.
+- Створи детальний imagePrompt англійською для кожного слайду.
 
-Поверни СТРОГО JSON без markdown:
+Поверни лише валідні дані для структури:
 {
   "title": "Назва презентації",
   "theme": {"primary":"#hex","background":"#hex","text":"#hex","font":"Inter|Playfair Display|Space Grotesk|Montserrat"},
@@ -48,7 +51,50 @@ const SYSTEM_PROMPT = `Ти — експертний дизайнер презе
   ]
 }
 
-Канва: 1920x1080. Створи 6-10 слайдів. Кожен ВІЗУАЛЬНО ВІДРІЗНЯЄТЬСЯ. Анімації послідовні (order: 0,1,2...). Перший слайд — hero з великим заголовком.`;
+Анімації: entrance для поетапного відкриття: fadeIn, slideUp, slideLeft, slideRight, zoomIn, bounceIn, rotateIn, typewriter. order починай з 0 на кожному слайді.`;
+
+const deckTool = {
+  type: "function",
+  function: {
+    name: "create_presentation_deck",
+    description: "Create a modern Ukrainian presentation deck with creative slide layouts.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        theme: {
+          type: "object",
+          properties: {
+            primary: { type: "string" },
+            background: { type: "string" },
+            text: { type: "string" },
+            font: { type: "string" },
+          },
+          required: ["primary", "background", "text", "font"],
+        },
+        slides: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              layout: { type: "string" },
+              background: {
+                type: "object",
+                properties: { type: { type: "string", enum: ["color", "gradient"] }, value: { type: "string" } },
+                required: ["type", "value"],
+              },
+              imagePrompt: { type: "string" },
+              objects: { type: "array", items: { type: "object" } },
+              notes: { type: "string" },
+            },
+            required: ["layout", "background", "imagePrompt", "objects"],
+          },
+        },
+      },
+      required: ["title", "theme", "slides"],
+    },
+  },
+};
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
