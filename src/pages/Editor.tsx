@@ -147,7 +147,7 @@ export default function Editor() {
   async function addSlide() {
     if (!presentation) return;
     const blank = createBlankSlide(presentation.id, slides.length);
-    const { data, error } = await supabase.from("slides").insert(blank).select().single();
+    const { data, error } = await supabase.from("slides").insert(blank as any).select().single();
     if (error) { toast.error(error.message); return; }
     setSlides((p) => [...p, { ...(data as any), objects: [] }]);
     setCurrentIdx(slides.length);
