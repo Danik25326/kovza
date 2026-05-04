@@ -6,6 +6,8 @@ interface Props {
   slide: Slide;
   scale?: number;
   animated?: boolean;
+  progressive?: boolean;
+  animationStep?: number;
   selectedId?: string | null;
   onSelectObject?: (id: string | null) => void;
   onUpdateObject?: (id: string, patch: Partial<SlideObject>) => void;
@@ -36,10 +38,10 @@ function getAnimVariants(obj: SlideObject) {
   return variantsMap[a.type] || variantsMap.fadeIn;
 }
 
-function ObjectView({ obj, animated, selected, onSelect, editable }: { obj: SlideObject; animated: boolean; selected: boolean; onSelect: () => void; editable: boolean }) {
+function ObjectView({ obj, animated, visible, selected, onSelect, editable }: { obj: SlideObject; animated: boolean; visible: boolean; selected: boolean; onSelect: () => void; editable: boolean }) {
   const variants = animated ? getAnimVariants(obj) : undefined;
   const a = obj.animation;
-  const transition = a ? { delay: (a.delay + a.order * 300) / 1000, duration: a.duration / 1000, ease: "easeOut" as const } : undefined;
+  const transition = a ? { delay: (a.delay || 0) / 1000, duration: a.duration / 1000, ease: "easeOut" as const } : undefined;
 
   const style: React.CSSProperties = {
     position: "absolute",
@@ -89,7 +91,7 @@ function ObjectView({ obj, animated, selected, onSelect, editable }: { obj: Slid
 
   if (animated && variants) {
     return (
-      <motion.div style={style} variants={variants} initial="hidden" animate="visible" transition={transition} onClick={(e) => { e.stopPropagation(); onSelect(); }}>
+      <motion.div style={style} variants={variants} initial="hidden" animate={visible ? "visible" : "hidden"} transition={transition} onClick={(e) => { if (editable) { e.stopPropagation(); onSelect(); } }}>
         {inner}
       </motion.div>
     );
@@ -97,7 +99,7 @@ function ObjectView({ obj, animated, selected, onSelect, editable }: { obj: Slid
   return <div style={style} onMouseDown={(e) => { if (editable) { e.stopPropagation(); onSelect(); } }}>{inner}</div>;
 }
 
-export function SlideRenderer({ slide, scale = 1, animated = false, selectedId, onSelectObject, editable = false }: Props) {
+export function SlideRenderer({ slide, scale = 1, animated = false, progressive = false, animationStep = Number.POSITIVE_INFINITY, selectedId, onSelectObject, editable = false }: Props) {
   const bg = useMemo(() => {
     const b = slide.background;
     if (b.type === "color") return { background: b.value };
@@ -105,6 +107,17 @@ export function SlideRenderer({ slide, scale = 1, animated = false, selectedId, 
     if (b.type === "image") return { backgroundImage: `url(${b.value})`, backgroundSize: "cover", backgroundPosition: "center" };
     return { background: "#fff" };
   }, [slide.background]);
+
+  const revealedIds = useMemo(() => {
+    if (!progressive) return null;
+    return new Set(
+      [...(slide.objects || [])]
+        .filter((obj) => obj.animation)
+        .sort((a, b) => (a.animation?.order ?? 0) - (b.animation?.order ?? 0))
+        .slice(0, Math.max(0, animationStep + 1))
+        .map((obj) => obj.id)
+    );
+  }, [animationStep, progressive, slide.objects]);
 
   return (
     <div
@@ -121,6 +134,7 @@ export function SlideRenderer({ slide, scale = 1, animated = false, selectedId, 
           key={obj.id}
           obj={obj}
           animated={animated}
+          visible={!progressive || !obj.animation || revealedIds?.has(obj.id) === true}
           selected={selectedId === obj.id}
           onSelect={() => onSelectObject?.(obj.id)}
           editable={editable}

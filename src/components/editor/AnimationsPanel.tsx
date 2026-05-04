@@ -30,7 +30,7 @@ export function AnimationsPanel({ obj, onUpdate, allObjects, onPreview }: Props)
         delay: a?.delay || 0,
         duration: a?.duration || 600,
         order: a?.order ?? allObjects.filter(o => o.animation).length,
-        trigger: a?.trigger || "auto",
+        trigger: "click",
       }
     } as any);
   }

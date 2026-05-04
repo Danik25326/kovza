@@ -33,7 +33,9 @@ export default function Editor() {
   const [rightTab, setRightTab] = useState("props");
   const [shareOpen, setShareOpen] = useState(false);
   const [previewKey, setPreviewKey] = useState(0);
+  const [previewing, setPreviewing] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const clipboardRef = useRef<SlideObject | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
 
   const currentSlide = slides[currentIdx];
@@ -144,6 +146,12 @@ export default function Editor() {
     addObject(copy as SlideObject);
   }
 
+  function playEditorPreview() {
+    setPreviewKey(k => k + 1);
+    setPreviewing(true);
+    window.setTimeout(() => setPreviewing(false), 4500);
+  }
+
   async function addSlide() {
     if (!presentation) return;
     const blank = createBlankSlide(presentation.id, slides.length);
@@ -182,12 +190,16 @@ export default function Editor() {
 
   // Hotkeys
   useHotkeys({
-    "delete": () => selectedObjId && deleteObject(selectedObjId),
-    "backspace": () => selectedObjId && deleteObject(selectedObjId),
-    "mod+d": (e) => { e.preventDefault(); selectedObjId && duplicateObject(selectedObjId); },
+    "delete": () => !readOnly && selectedObjId && deleteObject(selectedObjId),
+    "backspace": () => !readOnly && selectedObjId && deleteObject(selectedObjId),
+    "mod+c": (e) => { e.preventDefault(); if (selectedObj) clipboardRef.current = selectedObj; },
+    "mod+x": (e) => { e.preventDefault(); if (!readOnly && selectedObj) { clipboardRef.current = selectedObj; deleteObject(selectedObj.id); } },
+    "mod+v": (e) => { e.preventDefault(); if (!readOnly && clipboardRef.current) addObject({ ...clipboardRef.current, id: nanoid(8), x: clipboardRef.current.x + 36, y: clipboardRef.current.y + 36 } as SlideObject); },
+    "mod+d": (e) => { e.preventDefault(); !readOnly && selectedObjId && duplicateObject(selectedObjId); },
     "mod+m": (e) => { e.preventDefault(); addSlide(); },
     "escape": () => setSelectedObjId(null),
     "f5": (e) => { e.preventDefault(); navigate(`/present/${id}${shareToken ? `?share=${shareToken}` : ""}`); },
+    "mod+s": (e) => { e.preventDefault(); currentSlide && queueSave(currentSlide); toast.success("Збережено"); },
     "arrowright": () => !selectedObjId && setCurrentIdx((i) => Math.min(i + 1, slides.length - 1)),
     "arrowleft": () => !selectedObjId && setCurrentIdx((i) => Math.max(i - 1, 0)),
   });
@@ -239,7 +251,7 @@ export default function Editor() {
             }}><ImgIcon className="w-4 h-4 mr-1" />Картинка</Button>
             <div className="flex-1" />
             <span className="text-xs text-muted-foreground">Слайд {currentIdx + 1} / {slides.length}</span>
-            <Button size="sm" variant="ghost" onClick={() => setPreviewKey(k => k + 1)}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
+            <Button size="sm" variant="ghost" onClick={playEditorPreview}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
           </div>
 
           <div ref={canvasContainerRef} className="flex-1 relative overflow-auto" style={{ background: "var(--gradient-mesh), hsl(var(--muted))" }}>
@@ -247,12 +259,12 @@ export default function Editor() {
               <div className="absolute inset-0 flex items-center justify-center p-5">
                 <div style={{ width: 1920 * scale, height: 1080 * scale, position: "relative" }}>
                   {/* preview-animated layer */}
-                  <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+                  <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", opacity: previewing ? 1 : 0, pointerEvents: "none" }}>
                     <SlideRenderer slide={currentSlide} animated />
                   </div>
                   {/* edit interaction layer */}
                   {!readOnly && (
-                    <div onMouseDown={() => setSelectedObjId(null)} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", width: 1920, height: 1080 }}>
+                    <div onMouseDown={() => setSelectedObjId(null)} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", width: 1920, height: 1080, opacity: previewing ? 0 : 1, pointerEvents: previewing ? "none" : "auto" }}>
                       {currentSlide.objects.map((o) => (
                         <DraggableObject key={o.id} obj={o} selected={selectedObjId === o.id} onSelect={() => setSelectedObjId(o.id)} onUpdate={(p) => updateObject(o.id, p)} onDelete={() => deleteObject(o.id)} scale={scale} />
                       ))}
@@ -276,7 +288,7 @@ export default function Editor() {
               <PropertiesPanel obj={selectedObj} onUpdate={(p) => selectedObjId && updateObject(selectedObjId, p)} onDelete={() => selectedObjId && deleteObject(selectedObjId)} onDuplicate={() => selectedObjId && duplicateObject(selectedObjId)} />
             </TabsContent>
             <TabsContent value="anim" className="flex-1 overflow-y-auto m-0">
-              <AnimationsPanel obj={selectedObj} onUpdate={(p) => selectedObjId && updateObject(selectedObjId, p)} allObjects={currentSlide?.objects || []} onPreview={() => setPreviewKey(k => k + 1)} />
+              <AnimationsPanel obj={selectedObj} onUpdate={(p) => selectedObjId && updateObject(selectedObjId, p)} allObjects={currentSlide?.objects || []} onPreview={playEditorPreview} />
             </TabsContent>
             <TabsContent value="slide" className="flex-1 overflow-y-auto m-0 p-4 space-y-3">
               <Label className="text-xs">Фон</Label>

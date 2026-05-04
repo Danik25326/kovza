@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import type { Slide } from "@/types/slide";
@@ -12,6 +12,7 @@ export default function Present() {
   const navigate = useNavigate();
   const [slides, setSlides] = useState<Slide[]>([]);
   const [idx, setIdx] = useState(0);
+  const [step, setStep] = useState(-1);
   const [scale, setScale] = useState(1);
 
   useEffect(() => {
@@ -31,8 +32,20 @@ export default function Present() {
     return () => window.removeEventListener("resize", recalc);
   }, []);
 
-  const next = useCallback(() => setIdx(i => Math.min(i + 1, slides.length - 1)), [slides.length]);
-  const prev = useCallback(() => setIdx(i => Math.max(i - 1, 0)), []);
+  const slide = slides[idx];
+  const animatedCount = useMemo(() => (slide?.objects || []).filter((o) => o.animation).length, [slide]);
+
+  useEffect(() => { setStep(-1); }, [idx]);
+
+  const next = useCallback(() => {
+    if (step < animatedCount - 1) { setStep((s) => s + 1); return; }
+    setIdx(i => Math.min(i + 1, slides.length - 1));
+  }, [animatedCount, slides.length, step]);
+
+  const prev = useCallback(() => {
+    if (step >= 0) { setStep((s) => s - 1); return; }
+    setIdx(i => Math.max(i - 1, 0));
+  }, [step]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -44,10 +57,8 @@ export default function Present() {
     return () => window.removeEventListener("keydown", onKey);
   }, [next, prev, navigate]);
 
-  const slide = slides[idx];
-
   return (
-    <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden">
+    <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden" onClick={next}>
       <AnimatePresence mode="wait">
         {slide && (
           <motion.div
@@ -57,13 +68,13 @@ export default function Present() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4 }}
           >
-            <SlideRenderer slide={slide} scale={scale} animated />
+             <SlideRenderer slide={slide} scale={scale} animated progressive animationStep={step} />
           </motion.div>
         )}
       </AnimatePresence>
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-white/10 backdrop-blur rounded-full px-3 py-2">
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-white/10 backdrop-blur rounded-full px-3 py-2" onClick={(e) => e.stopPropagation()}>
         <Button variant="ghost" size="icon" onClick={prev} disabled={idx === 0} className="text-white hover:bg-white/20"><ChevronLeft /></Button>
-        <span className="text-white text-sm tabular-nums">{idx + 1} / {slides.length}</span>
+        <span className="text-white text-sm tabular-nums">{idx + 1} / {slides.length}{animatedCount ? ` · ${Math.max(0, step + 1)}/${animatedCount}` : ""}</span>
         <Button variant="ghost" size="icon" onClick={next} disabled={idx >= slides.length - 1} className="text-white hover:bg-white/20"><ChevronRight /></Button>
         <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="text-white hover:bg-white/20"><X /></Button>
       </div>

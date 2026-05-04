@@ -1,20 +1,23 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const SYSTEM_PROMPT = `Ти — експертний дизайнер презентацій. Створюй структуровані презентації українською мовою у форматі JSON.
+const SYSTEM_PROMPT = `Ти — артдиректор сучасного генератора презентацій рівня Tome/Gamma/Canva. Створи українською мовою готову презентацію як JSON-структуру.
 
-Кожен слайд має РІЗНОМАНІТНИЙ креативний layout (НЕ просто текст по центру). Використовуй:
-- Різні позиції тексту (зліва, справа, кути, асиметрія)
-- Різні розміри (великі hero-заголовки 80-120px, акценти, дрібні підписи)
-- Емодзі та символи 🎯✨📊💡🚀
-- Різні фони (градієнти, кольорові блоки)
-- Іконки/декоративні фігури
+Жорсткі правила дизайну:
+- НЕ роби білий фон із простим текстом. Кожен слайд має виглядати як дизайнерський постер/інфографіка.
+- Кожен слайд має різну композицію: hero, split, asymmetric, stats, timeline, cards, quote, diagram.
+- Додавай картинки/візуальні блоки, діаграми з фігур, великі числа, бейджі, емодзі, акцентні кольорові плями.
+- Текст не має бути як документ: короткі фрази, різні розміри, різні позиції, ієрархія.
+- Канва 1920x1080. Об'єкти не повинні виходити за межі слайду.
+- Для КОЖНОГО важливого об'єкта додай animation з trigger:"click" і послідовним order. Учитель відкриває інформацію поступово.
+- Створи детальний imagePrompt англійською для кожного слайду.
 
-Поверни СТРОГО JSON без markdown:
+Поверни лише валідні дані для структури:
 {
   "title": "Назва презентації",
   "theme": {"primary":"#hex","background":"#hex","text":"#hex","font":"Inter|Playfair Display|Space Grotesk|Montserrat"},
@@ -48,66 +51,194 @@ const SYSTEM_PROMPT = `Ти — експертний дизайнер презе
   ]
 }
 
-Канва: 1920x1080. Створи 6-10 слайдів. Кожен ВІЗУАЛЬНО ВІДРІЗНЯЄТЬСЯ. Анімації послідовні (order: 0,1,2...). Перший слайд — hero з великим заголовком.`;
+Анімації: entrance для поетапного відкриття: fadeIn, slideUp, slideLeft, slideRight, zoomIn, bounceIn, rotateIn, typewriter. order починай з 0 на кожному слайді.`;
+
+const deckTool = {
+  type: "function",
+  function: {
+    name: "create_presentation_deck",
+    description: "Create a modern Ukrainian presentation deck with creative slide layouts.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        theme: {
+          type: "object",
+          properties: {
+            primary: { type: "string" },
+            background: { type: "string" },
+            text: { type: "string" },
+            font: { type: "string" },
+          },
+          required: ["primary", "background", "text", "font"],
+        },
+        slides: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              layout: { type: "string" },
+              background: {
+                type: "object",
+                properties: { type: { type: "string", enum: ["color", "gradient"] }, value: { type: "string" } },
+                required: ["type", "value"],
+              },
+              imagePrompt: { type: "string" },
+              objects: { type: "array", items: { type: "object" } },
+              notes: { type: "string" },
+            },
+            required: ["layout", "background", "imagePrompt", "objects"],
+          },
+        },
+      },
+      required: ["title", "theme", "slides"],
+    },
+  },
+};
+
+function normalizeObject(raw: any, index: number) {
+  const safe = { ...raw };
+  safe.id = crypto.randomUUID().slice(0, 8);
+  safe.x = clampNumber(safe.x, 0, 1820, 120 + index * 24);
+  safe.y = clampNumber(safe.y, 0, 980, 120 + index * 24);
+  safe.width = clampNumber(safe.width, 40, 1920 - safe.x, 520);
+  safe.height = clampNumber(safe.height, 24, 1080 - safe.y, 120);
+  safe.rotation = Number(safe.rotation || 0);
+  safe.animation = {
+    type: ["fadeIn", "slideUp", "slideLeft", "slideRight", "zoomIn", "bounceIn", "rotateIn", "typewriter", "slideDown"].includes(safe.animation?.type) ? safe.animation.type : "fadeIn",
+    category: safe.animation?.category || "entrance",
+    delay: Number(safe.animation?.delay || 0),
+    duration: clampNumber(safe.animation?.duration, 150, 2500, 650),
+    order: Number.isFinite(Number(safe.animation?.order)) ? Number(safe.animation.order) : index,
+    trigger: "click",
+  };
+  if (safe.type === "text") {
+    return { ...safe, content: String(safe.content || ""), fontSize: clampNumber(safe.fontSize, 14, 150, 48), fontWeight: String(safe.fontWeight || "700"), color: safe.color || "#0f172a", align: ["left", "center", "right"].includes(safe.align) ? safe.align : "left", fontFamily: safe.fontFamily || "Inter" };
+  }
+  if (safe.type === "shape") {
+    return { ...safe, shape: ["circle", "rect", "blob", "triangle", "line", "star"].includes(safe.shape) ? safe.shape : "rect", color: safe.color || "#6366f1" };
+  }
+  return null;
+}
+
+function clampNumber(value: any, min: number, max: number, fallback: number) {
+  const n = Number(value);
+  return Math.max(min, Math.min(max, Number.isFinite(n) ? n : fallback));
+}
+
+async function persistDeck(supabase: any, userId: string, deck: any, slideCount: number) {
+  const title = String(deck?.title || "AI презентація").slice(0, 120);
+  const theme = deck?.theme || { primary: "#6366f1", background: "#ffffff", text: "#0f172a", font: "Inter" };
+  const { data: presentation, error: pError } = await supabase.from("presentations").insert({ owner_id: userId, title, theme }).select().single();
+  if (pError) throw pError;
+
+  const rawSlides = (Array.isArray(deck?.slides) ? deck.slides : []).slice(0, slideCount);
+  const imageResults = await Promise.allSettled(rawSlides.map((slide: any) => generateSlideImage(slide.imagePrompt || `${title}, modern presentation illustration`)));
+  const slides = rawSlides.map((slide: any, i: number) => {
+    const generatedImage = imageResults[i].status === "fulfilled" ? imageResults[i].value : null;
+    const normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : []).map(normalizeObject).filter(Boolean);
+    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
+    const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
+    return {
+      presentation_id: presentation.id,
+      position: i,
+      background,
+      objects: normalizedObjects,
+      transition: { type: "fade", duration: 500 },
+      notes: slide.notes || slide.imagePrompt || "",
+    };
+  });
+  if (!slides.length) throw new Error("AI не повернув слайди. Спробуйте ще раз.");
+  const { error: sError } = await supabase.from("slides").insert(slides);
+  if (sError) throw sError;
+  return { presentationId: presentation.id };
+}
+
+async function generateSlideImage(prompt: string): Promise<string | null> {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  if (!LOVABLE_API_KEY || !prompt) return null;
+  const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "google/gemini-2.5-flash-image",
+      messages: [{ role: "user", content: `Modern 16:9 presentation visual, clean professional illustration/photo collage, no text, vivid but tasteful, high quality: ${prompt}` }],
+      modalities: ["image", "text"],
+    }),
+  });
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  return data.choices?.[0]?.message?.images?.[0]?.image_url?.url || null;
+}
+
+function createImageObject(src: string, layout: string, slideIndex: number) {
+  const rightSide = ["split-left", "asymmetric", "stats"].includes(layout) || slideIndex % 2 === 0;
+  return {
+    id: crypto.randomUUID().slice(0, 8),
+    type: "image",
+    src,
+    x: rightSide ? 1080 : 120,
+    y: 150,
+    width: 690,
+    height: 720,
+    fit: "cover",
+    rotation: rightSide ? -2 : 2,
+    animation: { type: "zoomIn", category: "entrance", delay: 0, duration: 700, order: 0, trigger: "click" },
+  };
+}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { topic, slideCount = 8 } = await req.json();
+    const { topic, slideCount = 8, audience = "" } = await req.json();
     if (!topic) throw new Error("Тема обов'язкова");
 
-    const KIMI_API_KEY = Deno.env.get("KIMI_API_KEY");
-    if (!KIMI_API_KEY) throw new Error("KIMI_API_KEY не налаштовано");
+    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+    const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+    const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!LOVABLE_API_KEY) throw new Error("Lovable AI не налаштовано");
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("Backend не налаштовано");
 
-    const response = await fetch("https://api.moonshot.ai/v1/chat/completions", {
+    const authHeader = req.headers.get("Authorization") || "";
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { Authorization: authHeader } } });
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
+      return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${KIMI_API_KEY}`,
+        Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "kimi-k2-0905-preview",
+        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: `Тема: ${topic}\nКількість слайдів: ${slideCount}\nПоверни лише JSON.` },
+          { role: "user", content: `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\nЗроби різноманітні слайди з imagePrompt, декоративними фігурами, діаграмами та click-анімаціями для кожного важливого об'єкта.` },
         ],
         temperature: 0.8,
-        response_format: { type: "json_object" },
+        tools: [deckTool],
+        tool_choice: { type: "function", function: { name: "create_presentation_deck" } },
       }),
     });
 
     if (!response.ok) {
+      if (response.status === 429) return new Response(JSON.stringify({ error: "Lovable AI зараз перевантажений. Спробуйте ще раз за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 402) return new Response(JSON.stringify({ error: "Закінчилися кредити Lovable AI. Поповніть Usage у workspace settings." }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       const errText = await response.text();
-      console.error("Kimi error:", response.status, errText);
-      // Fallback to moonshot.cn
-      const fallback = await fetch("https://api.moonshot.cn/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${KIMI_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "moonshot-v1-32k",
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: `Тема: ${topic}\nКількість слайдів: ${slideCount}\nПоверни лише JSON.` },
-          ],
-          temperature: 0.8,
-          response_format: { type: "json_object" },
-        }),
-      });
-      if (!fallback.ok) {
-        const t = await fallback.text();
-        throw new Error(`Kimi API: ${fallback.status} ${t}`);
-      }
-      const data = await fallback.json();
-      const content = data.choices[0].message.content;
-      return new Response(content, {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      console.error("Lovable AI error:", response.status, errText);
+      throw new Error(`Lovable AI: ${response.status}`);
     }
 
     const data = await response.json();
-    const content = data.choices[0].message.content;
-    return new Response(content, {
+    const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+    const deck = typeof args === "string" ? JSON.parse(args) : args;
+    const { presentationId } = await persistDeck(supabase, user.id, deck, Math.max(3, Math.min(15, Number(slideCount) || 8)));
+
+    return new Response(JSON.stringify({ presentationId, title: deck.title }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
