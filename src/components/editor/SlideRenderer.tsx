@@ -91,7 +91,7 @@ function ObjectView({ obj, animated, visible, selected, onSelect, editable }: { 
 
   if (animated && variants) {
     return (
-      <motion.div style={style} variants={variants} initial="hidden" animate={visible ? "visible" : "hidden"} transition={transition} onClick={(e) => { e.stopPropagation(); onSelect(); }}>
+      <motion.div style={style} variants={variants} initial="hidden" animate={visible ? "visible" : "hidden"} transition={transition} onClick={(e) => { if (editable) { e.stopPropagation(); onSelect(); } }}>
         {inner}
       </motion.div>
     );
