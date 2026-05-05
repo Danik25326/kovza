@@ -67,6 +67,7 @@ export default function Present() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4 }}
+            style={{ width: 1920 * scale, height: 1080 * scale }}
           >
              <SlideRenderer slide={slide} scale={scale} animated progressive animationStep={step} />
           </motion.div>
