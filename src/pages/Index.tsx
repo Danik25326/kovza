@@ -9,7 +9,7 @@ export default function Index() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    document.title = "Slidify AI — генератор презентацій з AI";
+    document.title = "Kovza AI — генератор презентацій з AI";
   }, []);
 
   async function start() {
@@ -18,7 +18,7 @@ export default function Index() {
   }
 
   const features = [
-    { icon: Wand2, title: "AI-генерація з Kimi", desc: "Опишіть тему — отримайте готові слайди з текстом і зображеннями." },
+    { icon: Wand2, title: "AI-генерація", desc: "Опишіть тему — отримайте готові слайди з текстом і зображеннями." },
     { icon: Layers, title: "Креативні макети", desc: "Не нудний документ, а різні стилі, емодзі, форми та діаграми." },
     { icon: Sparkles, title: "Анімації об'єктів", desc: "Entrance, emphasis, exit, motion paths — кожен елемент оживає." },
     { icon: Users, title: "Реалтайм співпраця", desc: "Поділіться посиланням — зміни видно миттєво, без перезавантаження." },
@@ -31,7 +31,7 @@ export default function Index() {
           <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "var(--gradient-primary)" }}>
             <Sparkles className="w-5 h-5 text-white" />
           </div>
-          <span className="text-xl font-bold">Slidify AI</span>
+          <span className="text-xl font-bold">Kovza AI</span>
         </div>
         <Button variant="ghost" onClick={() => navigate("/auth")}>Увійти</Button>
       </header>
@@ -42,7 +42,7 @@ export default function Index() {
           className="max-w-4xl mx-auto text-center"
         >
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-card border text-sm mb-6">
-            <Sparkles className="w-4 h-4 text-primary" /> Працює на Kimi (Moonshot) AI
+            <Sparkles className="w-4 h-4 text-primary" /> Працює на Lovable AI
           </div>
           <h1 className="text-5xl md:text-7xl font-bold tracking-tight mb-6">
             Презентації, які

@@ -47,7 +47,7 @@ export default function Auth() {
           <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "var(--gradient-primary)" }}>
             <Sparkles className="w-5 h-5 text-white" />
           </div>
-          <h1 className="text-2xl font-bold">Slidify AI</h1>
+          <h1 className="text-2xl font-bold">Kovza AI</h1>
         </div>
         <h2 className="text-center text-lg font-semibold mb-6">{mode === "login" ? "Вхід" : "Реєстрація"}</h2>
         <form onSubmit={submit} className="space-y-3">
