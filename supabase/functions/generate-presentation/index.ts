@@ -174,8 +174,9 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
     if (normalizedObjects.length === 0) {
       normalizedObjects = buildFallbackObjects(title, slide, i);
     }
-    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
     const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
+    normalizedObjects = ensureContrast(normalizedObjects, background.value);
+    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
     return {
       presentation_id: presentation.id,
       position: i,
