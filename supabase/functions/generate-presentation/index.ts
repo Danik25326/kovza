@@ -14,6 +14,8 @@ const SYSTEM_PROMPT = `Ти — артдиректор сучасного ген
 - Додавай картинки/візуальні блоки, діаграми з фігур, великі числа, бейджі, емодзі, акцентні кольорові плями.
 - Текст не має бути як документ: короткі фрази, різні розміри, різні позиції, ієрархія.
 - Канва 1920x1080. Об'єкти не повинні виходити за межі слайду.
+- КРИТИЧНО: колір тексту ОБОВ'ЯЗКОВО має бути контрастним до фону слайду. На темному фоні — світлий текст (#ffffff, #f8fafc, #fde047). На світлому фоні — темний (#0f172a, #1e293b).
+- Картинка займає праву половину слайду (x≈1080, w≈690). Розташовуй текст у ЛІВІЙ половині (x: 80..1000), щоб не перекривався картинкою.
 - Для КОЖНОГО важливого об'єкта додай animation з trigger:"click" і послідовним order. Учитель відкриває інформацію поступово.
 - Створи детальний imagePrompt англійською для кожного слайду.
 
@@ -192,25 +194,53 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
 function buildFallbackObjects(title: string, slide: any, i: number): any[] {
   const heading = slide.layout === "hero" || i === 0 ? title : (slide.notes || `Розділ ${i + 1}`);
   const subtitle = slide.imagePrompt ? `✨ ${slide.imagePrompt.slice(0, 120)}` : "Натисніть, щоб додати текст";
+  const dark = isDarkBackground(slide.background?.value);
+  const headingColor = dark ? "#ffffff" : "#0f172a";
+  const subColor = dark ? "#fde047" : "#475569";
+  const blobColor = dark ? "#fde04733" : "#2563eb33";
   return [
     {
       id: crypto.randomUUID().slice(0, 8), type: "shape", shape: "blob",
-      x: 80, y: 80, width: 360, height: 360, color: "#6366f133", rotation: -8,
+      x: 80, y: 80, width: 360, height: 360, color: blobColor, rotation: -8,
       animation: { type: "fadeIn", category: "entrance", delay: 0, duration: 600, order: 1, trigger: "click" },
     },
     {
       id: crypto.randomUUID().slice(0, 8), type: "text", content: heading,
-      x: 120, y: 280, width: 1100, height: 220,
-      fontSize: 96, fontWeight: "900", color: "#0f172a", align: "left", fontFamily: "Inter",
+      x: 120, y: 280, width: 900, height: 220,
+      fontSize: 84, fontWeight: "900", color: headingColor, align: "left", fontFamily: "Inter",
       animation: { type: "slideUp", category: "entrance", delay: 0, duration: 700, order: 2, trigger: "click" },
     },
     {
       id: crypto.randomUUID().slice(0, 8), type: "text", content: subtitle,
-      x: 120, y: 540, width: 1000, height: 160,
-      fontSize: 36, fontWeight: "500", color: "#475569", align: "left", fontFamily: "Inter",
+      x: 120, y: 540, width: 900, height: 160,
+      fontSize: 32, fontWeight: "500", color: subColor, align: "left", fontFamily: "Inter",
       animation: { type: "slideRight", category: "entrance", delay: 0, duration: 600, order: 3, trigger: "click" },
     },
   ];
+}
+
+function isDarkBackground(value: any): boolean {
+  if (!value || typeof value !== "string") return false;
+  const hexes = value.match(/#[0-9a-fA-F]{6}/g) || [];
+  if (!hexes.length) return /(black|slate|zinc|stone|night|dark|navy)/i.test(value);
+  let totalL = 0;
+  for (const h of hexes) {
+    const r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16);
+    totalL += (0.299 * r + 0.587 * g + 0.114 * b);
+  }
+  return (totalL / hexes.length) < 140;
+}
+
+function ensureContrast(objects: any[], bgValue: any) {
+  const dark = isDarkBackground(bgValue);
+  return objects.map((o) => {
+    if (o.type !== "text") return o;
+    const c = String(o.color || "").toLowerCase();
+    const colorIsDark = isDarkBackground(c);
+    if (dark && colorIsDark) return { ...o, color: "#ffffff" };
+    if (!dark && !colorIsDark && c !== "") return { ...o, color: "#0f172a" };
+    return o;
+  });
 }
 
 async function generateSlideImage(prompt: string): Promise<string | null> {
