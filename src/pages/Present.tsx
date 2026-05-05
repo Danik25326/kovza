@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Slide } from "@/types/slide";
 import { SlideRenderer } from "@/components/editor/SlideRenderer";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 
 export default function Present() {
@@ -58,7 +58,15 @@ export default function Present() {
   }, [next, prev, navigate]);
 
   return (
-    <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden" onClick={next}>
+    <div
+      className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden select-none"
+      style={{ userSelect: "none", WebkitUserSelect: "none" }}
+      onClick={next}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {!slide && (
+        <div className="text-white/70 flex items-center gap-2"><Loader2 className="w-5 h-5 animate-spin" />Завантаження…</div>
+      )}
       <AnimatePresence mode="wait">
         {slide && (
           <motion.div
@@ -67,7 +75,7 @@ export default function Present() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4 }}
-            style={{ width: 1920 * scale, height: 1080 * scale }}
+            style={{ width: 1920 * scale, height: 1080 * scale, userSelect: "none" }}
           >
              <SlideRenderer slide={slide} scale={scale} animated progressive animationStep={step} />
           </motion.div>

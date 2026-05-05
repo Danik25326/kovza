@@ -127,6 +127,8 @@ export function SlideRenderer({ slide, scale = 1, animated = false, progressive 
         ...bg,
         transform: `scale(${scale})`, transformOrigin: "top left",
         boxShadow: "0 20px 60px -20px rgba(0,0,0,0.25)",
+        userSelect: editable ? "auto" : "none",
+        WebkitUserSelect: editable ? "auto" : "none",
       }}
     >
       {(slide.objects || []).map((obj) => (

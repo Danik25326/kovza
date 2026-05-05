@@ -254,10 +254,10 @@ export default function Editor() {
             <Button size="sm" variant="ghost" onClick={playEditorPreview}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
           </div>
 
-          <div ref={canvasContainerRef} className="flex-1 relative overflow-auto" style={{ background: "var(--gradient-mesh), hsl(var(--muted))" }}>
+          <div ref={canvasContainerRef} className="flex-1 relative overflow-auto bg-white">
             {currentSlide && (
               <div className="absolute inset-0 flex items-center justify-center p-5">
-                <div style={{ width: 1920 * scale, height: 1080 * scale, position: "relative" }}>
+                <div style={{ width: 1920 * scale, height: 1080 * scale, position: "relative", boxShadow: "0 10px 40px -10px rgba(0,0,0,0.25), 0 0 0 1px rgba(0,0,0,0.08)", borderRadius: 8, overflow: "hidden", background: "#fff" }}>
                   {/* preview-animated layer */}
                   <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", opacity: previewing ? 1 : 0, pointerEvents: "none" }}>
                     <SlideRenderer slide={currentSlide} animated />
