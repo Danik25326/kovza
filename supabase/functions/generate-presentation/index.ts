@@ -16,7 +16,8 @@ const SYSTEM_PROMPT = `Ти — артдиректор сучасного ген
 - Текст не має бути як документ: короткі фрази, різні розміри, різні позиції, ієрархія.
 - Канва 1920x1080. Об'єкти не повинні виходити за межі слайду.
 - КРИТИЧНО: колір тексту ОБОВ'ЯЗКОВО максимально контрастний до фону. Темний фон → #ffffff/#fde047. Світлий фон → #0f172a/#1e293b. НІКОЛИ не роби сірий текст на сірому фоні.
-- ЗАБОРОНЕНО ставити текст поверх картинки. Картинка завжди в ПРАВІЙ половині (x≥1080, w≤690). Текст ТІЛЬКИ в ЛІВІЙ половині: x від 80 до 980, width максимум 950. Декоративні фігури теж лівіше за x=1050.
+- На кожному слайді вкажи "imageSide": "left" або "right" — куди піде картинка. Чергуй сторони між слайдами.
+- ЗАБОРОНЕНО ставити текст поверх картинки. Якщо imageSide="right" — текст і фігури в ЛІВІЙ половині (x: 80..980, width ≤ 950). Якщо imageSide="left" — текст і фігури в ПРАВІЙ половині (x: 940..1840, x+width ≤ 1840).
 - Для КОЖНОГО важливого об'єкта додай animation з trigger:"click" і послідовним order. Учитель відкриває інформацію поступово.
 - Створи детальний imagePrompt англійською для кожного слайду.
 
@@ -111,6 +112,7 @@ const deckTool = {
             type: "object",
             properties: {
               layout: { type: "string" },
+              imageSide: { type: "string", enum: ["left", "right"], description: "Сторона, де буде картинка. Текст іде на протилежну сторону." },
               background: {
                 type: "object",
                 properties: { type: { type: "string", enum: ["color", "gradient"] }, value: { type: "string" } },
@@ -129,17 +131,23 @@ const deckTool = {
   },
 };
 
-function normalizeObject(raw: any, index: number) {
+function normalizeObject(raw: any, index: number, imageSide: "left" | "right" = "right") {
   const safe = { ...raw };
   safe.id = crypto.randomUUID().slice(0, 8);
-  // Keep text/shape on the LEFT half so they don't overlap the right-side image.
   const isText = safe.type === "text";
   const isShape = safe.type === "shape";
-  const maxX = isText ? 980 : isShape ? 1050 : 1820;
-  safe.x = clampNumber(safe.x, 0, maxX, 120 + index * 24);
+  // Text/shape live on the OPPOSITE side from the image so they never overlap it.
+  // imageSide="right" → text on LEFT (x: 80..980).  imageSide="left" → text on RIGHT (x: 940..1840).
+  const textZone = imageSide === "right" ? { minX: 80, maxX: 980, maxRight: 1040 } : { minX: 940, maxX: 1840, maxRight: 1840 };
+  if (isText || isShape) {
+    safe.x = clampNumber(safe.x, textZone.minX, textZone.maxX, textZone.minX + index * 24);
+    const maxW = Math.max(80, textZone.maxRight - safe.x);
+    safe.width = clampNumber(safe.width, 40, maxW, Math.min(520, maxW));
+  } else {
+    safe.x = clampNumber(safe.x, 0, 1820, 120 + index * 24);
+    safe.width = clampNumber(safe.width, 40, 1920 - safe.x, 520);
+  }
   safe.y = clampNumber(safe.y, 0, 980, 120 + index * 24);
-  const maxW = isText ? Math.min(950, 1040 - safe.x) : 1920 - safe.x;
-  safe.width = clampNumber(safe.width, 40, maxW, Math.min(520, maxW));
   safe.height = clampNumber(safe.height, 24, 1080 - safe.y, 120);
   safe.rotation = Number(safe.rotation || 0);
   safe.animation = {
@@ -175,8 +183,9 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const imageResults = await Promise.allSettled(rawSlides.map((slide: any) => generateSlideImage(slide.imagePrompt || `${title}, modern presentation illustration`)));
   const slides = rawSlides.map((slide: any, i: number) => {
     const generatedImage = imageResults[i].status === "fulfilled" ? imageResults[i].value : null;
+    const imageSide: "left" | "right" = slide.imageSide === "left" ? "left" : (slide.imageSide === "right" ? "right" : (i % 2 === 0 ? "right" : "left"));
     let normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : [])
-      .map((o: any, idx: number) => normalizeObject(o, idx))
+      .map((o: any, idx: number) => normalizeObject(o, idx, imageSide))
       .filter(Boolean) as any[];
     // Limit decorative shapes to at most 1 per slide (drop empties beyond the first).
     let shapeCount = 0;
@@ -190,7 +199,7 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
     }
     const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
     normalizedObjects = ensureContrast(normalizedObjects, background.value);
-    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
+    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, imageSide));
     return {
       presentation_id: presentation.id,
       position: i,
@@ -275,15 +284,15 @@ async function generateSlideImage(prompt: string): Promise<string | null> {
   return data.choices?.[0]?.message?.images?.[0]?.image_url?.url || null;
 }
 
-function createImageObject(src: string, layout: string, slideIndex: number) {
-  const rightSide = ["split-left", "asymmetric", "stats"].includes(layout) || slideIndex % 2 === 0;
+function createImageObject(src: string, imageSide: "left" | "right") {
+  const rightSide = imageSide === "right";
   return {
     id: crypto.randomUUID().slice(0, 8),
     type: "image",
     src,
     x: rightSide ? 1080 : 120,
     y: 150,
-    width: 690,
+    width: 720,
     height: 720,
     fit: "cover",
     rotation: rightSide ? -2 : 2,
@@ -318,7 +327,7 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: "google/gemini-2.5-flash",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\nЗроби різноманітні слайди з imagePrompt, декоративними фігурами, діаграмами та click-анімаціями для кожного важливого об'єкта.` },
