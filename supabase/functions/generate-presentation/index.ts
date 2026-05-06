@@ -131,17 +131,23 @@ const deckTool = {
   },
 };
 
-function normalizeObject(raw: any, index: number) {
+function normalizeObject(raw: any, index: number, imageSide: "left" | "right" = "right") {
   const safe = { ...raw };
   safe.id = crypto.randomUUID().slice(0, 8);
-  // Keep text/shape on the LEFT half so they don't overlap the right-side image.
   const isText = safe.type === "text";
   const isShape = safe.type === "shape";
-  const maxX = isText ? 980 : isShape ? 1050 : 1820;
-  safe.x = clampNumber(safe.x, 0, maxX, 120 + index * 24);
+  // Text/shape live on the OPPOSITE side from the image so they never overlap it.
+  // imageSide="right" → text on LEFT (x: 80..980).  imageSide="left" → text on RIGHT (x: 940..1840).
+  const textZone = imageSide === "right" ? { minX: 80, maxX: 980, maxRight: 1040 } : { minX: 940, maxX: 1840, maxRight: 1840 };
+  if (isText || isShape) {
+    safe.x = clampNumber(safe.x, textZone.minX, textZone.maxX, textZone.minX + index * 24);
+    const maxW = Math.max(80, textZone.maxRight - safe.x);
+    safe.width = clampNumber(safe.width, 40, maxW, Math.min(520, maxW));
+  } else {
+    safe.x = clampNumber(safe.x, 0, 1820, 120 + index * 24);
+    safe.width = clampNumber(safe.width, 40, 1920 - safe.x, 520);
+  }
   safe.y = clampNumber(safe.y, 0, 980, 120 + index * 24);
-  const maxW = isText ? Math.min(950, 1040 - safe.x) : 1920 - safe.x;
-  safe.width = clampNumber(safe.width, 40, maxW, Math.min(520, maxW));
   safe.height = clampNumber(safe.height, 24, 1080 - safe.y, 120);
   safe.rotation = Number(safe.rotation || 0);
   safe.animation = {
@@ -177,8 +183,9 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const imageResults = await Promise.allSettled(rawSlides.map((slide: any) => generateSlideImage(slide.imagePrompt || `${title}, modern presentation illustration`)));
   const slides = rawSlides.map((slide: any, i: number) => {
     const generatedImage = imageResults[i].status === "fulfilled" ? imageResults[i].value : null;
+    const imageSide: "left" | "right" = slide.imageSide === "left" ? "left" : (slide.imageSide === "right" ? "right" : (i % 2 === 0 ? "right" : "left"));
     let normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : [])
-      .map((o: any, idx: number) => normalizeObject(o, idx))
+      .map((o: any, idx: number) => normalizeObject(o, idx, imageSide))
       .filter(Boolean) as any[];
     // Limit decorative shapes to at most 1 per slide (drop empties beyond the first).
     let shapeCount = 0;
@@ -192,7 +199,7 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
     }
     const background = slide.background?.value ? slide.background : { type: i % 2 ? "gradient" : "color", value: i % 2 ? "linear-gradient(135deg,#0f172a,#2563eb)" : "#f8fafc" };
     normalizedObjects = ensureContrast(normalizedObjects, background.value);
-    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, slide.layout || "split", i));
+    if (generatedImage) normalizedObjects.unshift(createImageObject(generatedImage, imageSide));
     return {
       presentation_id: presentation.id,
       position: i,
