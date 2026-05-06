@@ -284,15 +284,15 @@ async function generateSlideImage(prompt: string): Promise<string | null> {
   return data.choices?.[0]?.message?.images?.[0]?.image_url?.url || null;
 }
 
-function createImageObject(src: string, layout: string, slideIndex: number) {
-  const rightSide = ["split-left", "asymmetric", "stats"].includes(layout) || slideIndex % 2 === 0;
+function createImageObject(src: string, imageSide: "left" | "right") {
+  const rightSide = imageSide === "right";
   return {
     id: crypto.randomUUID().slice(0, 8),
     type: "image",
     src,
     x: rightSide ? 1080 : 120,
     y: 150,
-    width: 690,
+    width: 720,
     height: 720,
     fit: "cover",
     rotation: rightSide ? -2 : 2,
