@@ -11,11 +11,12 @@ const SYSTEM_PROMPT = `Ти — артдиректор сучасного ген
 Жорсткі правила дизайну:
 - НЕ роби білий фон із простим текстом. Кожен слайд має виглядати як дизайнерський постер/інфографіка.
 - Кожен слайд має різну композицію: hero, split, asymmetric, stats, timeline, cards, quote, diagram.
-- Додавай картинки/візуальні блоки, діаграми з фігур, великі числа, бейджі, емодзі, акцентні кольорові плями.
+- Декоративні фігури (blob/circle/rect) — МАКСИМУМ 1 на слайд, і ТІЛЬКИ якщо вона візуально доповнює композицію. НЕ додавай зайвих порожніх кругів/прямокутників «для краси».
+- Замість порожніх фігур краще додай ТЕКСТ всередині фігури (велике число зі статистикою, короткий бейдж, цитата).
 - Текст не має бути як документ: короткі фрази, різні розміри, різні позиції, ієрархія.
 - Канва 1920x1080. Об'єкти не повинні виходити за межі слайду.
-- КРИТИЧНО: колір тексту ОБОВ'ЯЗКОВО має бути контрастним до фону слайду. На темному фоні — світлий текст (#ffffff, #f8fafc, #fde047). На світлому фоні — темний (#0f172a, #1e293b).
-- Картинка займає праву половину слайду (x≈1080, w≈690). Розташовуй текст у ЛІВІЙ половині (x: 80..1000), щоб не перекривався картинкою.
+- КРИТИЧНО: колір тексту ОБОВ'ЯЗКОВО максимально контрастний до фону. Темний фон → #ffffff/#fde047. Світлий фон → #0f172a/#1e293b. НІКОЛИ не роби сірий текст на сірому фоні.
+- ЗАБОРОНЕНО ставити текст поверх картинки. Картинка завжди в ПРАВІЙ половині (x≥1080, w≤690). Текст ТІЛЬКИ в ЛІВІЙ половині: x від 80 до 980, width максимум 950. Декоративні фігури теж лівіше за x=1050.
 - Для КОЖНОГО важливого об'єкта додай animation з trigger:"click" і послідовним order. Учитель відкриває інформацію поступово.
 - Створи детальний imagePrompt англійською для кожного слайду.
 
@@ -131,9 +132,14 @@ const deckTool = {
 function normalizeObject(raw: any, index: number) {
   const safe = { ...raw };
   safe.id = crypto.randomUUID().slice(0, 8);
-  safe.x = clampNumber(safe.x, 0, 1820, 120 + index * 24);
+  // Keep text/shape on the LEFT half so they don't overlap the right-side image.
+  const isText = safe.type === "text";
+  const isShape = safe.type === "shape";
+  const maxX = isText ? 980 : isShape ? 1050 : 1820;
+  safe.x = clampNumber(safe.x, 0, maxX, 120 + index * 24);
   safe.y = clampNumber(safe.y, 0, 980, 120 + index * 24);
-  safe.width = clampNumber(safe.width, 40, 1920 - safe.x, 520);
+  const maxW = isText ? Math.min(950, 1040 - safe.x) : 1920 - safe.x;
+  safe.width = clampNumber(safe.width, 40, maxW, Math.min(520, maxW));
   safe.height = clampNumber(safe.height, 24, 1080 - safe.y, 120);
   safe.rotation = Number(safe.rotation || 0);
   safe.animation = {
@@ -148,6 +154,7 @@ function normalizeObject(raw: any, index: number) {
     return { ...safe, content: String(safe.content || ""), fontSize: clampNumber(safe.fontSize, 14, 150, 48), fontWeight: String(safe.fontWeight || "700"), color: safe.color || "#0f172a", align: ["left", "center", "right"].includes(safe.align) ? safe.align : "left", fontFamily: safe.fontFamily || "Inter" };
   }
   if (safe.type === "shape") {
+    // Skip empty decorative shapes if their content is missing — accept only if explicitly meaningful
     return { ...safe, shape: ["circle", "rect", "blob", "triangle", "line", "star"].includes(safe.shape) ? safe.shape : "rect", color: safe.color || "#6366f1" };
   }
   return null;
@@ -171,6 +178,13 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
     let normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : [])
       .map((o: any, idx: number) => normalizeObject(o, idx))
       .filter(Boolean) as any[];
+    // Limit decorative shapes to at most 1 per slide (drop empties beyond the first).
+    let shapeCount = 0;
+    normalizedObjects = normalizedObjects.filter((o) => {
+      if (o.type !== "shape") return true;
+      shapeCount += 1;
+      return shapeCount <= 1;
+    });
     if (normalizedObjects.length === 0) {
       normalizedObjects = buildFallbackObjects(title, slide, i);
     }
