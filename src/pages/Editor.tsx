@@ -10,7 +10,7 @@ import { SlideRenderer } from "@/components/editor/SlideRenderer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2 } from "lucide-react";
+import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2, Upload } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -37,6 +37,7 @@ export default function Editor() {
   const [readOnly, setReadOnly] = useState(false);
   const clipboardRef = useRef<SlideObject | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentSlide = slides[currentIdx];
   const selectedObj = useMemo(() => currentSlide?.objects.find(o => o.id === selectedObjId) || null, [currentSlide, selectedObjId]);
@@ -236,30 +237,42 @@ export default function Editor() {
             <Button size="sm" variant="ghost" onClick={() => addObject(newShape("circle"))}><Circle className="w-4 h-4" /></Button>
             <Button size="sm" variant="ghost" onClick={() => addObject(newShape("triangle"))}><Triangle className="w-4 h-4" /></Button>
             <Button size="sm" variant="ghost" onClick={() => addObject(newShape("star"))}><Star className="w-4 h-4" /></Button>
+            <Button size="sm" variant="ghost" onClick={() => fileInputRef.current?.click()}>
+              <Upload className="w-4 h-4 mr-1" />Завантажити
+            </Button>
+            <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              if (f.size > 8 * 1024 * 1024) { toast.error("Максимум 8 МБ"); return; }
+              const reader = new FileReader();
+              reader.onload = () => { addObject(newImage(String(reader.result))); };
+              reader.readAsDataURL(f);
+              e.target.value = "";
+            }} />
             <Button size="sm" variant="ghost" onClick={async () => {
-              const url = prompt("URL картинки або згенерувати? Залиште порожнім, щоб згенерувати.");
-              if (url) addObject(newImage(url));
-              else {
-                const p = prompt("Опишіть картинку (англ. краще):");
-                if (!p) return;
-                toast.loading("Генерую картинку…", { id: "img" });
-                const { data, error } = await supabase.functions.invoke("generate-image", { body: { prompt: p } });
-                toast.dismiss("img");
-                if (error || !data?.imageUrl) { toast.error("Не вдалося згенерувати"); return; }
-                addObject(newImage(data.imageUrl));
-              }
-            }}><ImgIcon className="w-4 h-4 mr-1" />Картинка</Button>
+              const p = prompt("Опишіть картинку (англ. краще):");
+              if (!p) return;
+              toast.loading("Генерую картинку…", { id: "img" });
+              const { data, error } = await supabase.functions.invoke("generate-image", { body: { prompt: p } });
+              toast.dismiss("img");
+              if (error || !data?.imageUrl) { toast.error("Не вдалося згенерувати"); return; }
+              addObject(newImage(data.imageUrl));
+            }}><ImgIcon className="w-4 h-4 mr-1" />AI картинка</Button>
             <div className="flex-1" />
             <span className="text-xs text-muted-foreground">Слайд {currentIdx + 1} / {slides.length}</span>
             <Button size="sm" variant="ghost" onClick={playEditorPreview}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
           </div>
 
-          <div ref={canvasContainerRef} className="flex-1 relative overflow-auto bg-white">
+          <div ref={canvasContainerRef} className="flex-1 relative overflow-auto bg-muted/40">
             {currentSlide && (
               <div className="absolute inset-0 flex items-center justify-center p-5">
                 <div style={{ width: 1920 * scale, height: 1080 * scale, position: "relative", boxShadow: "0 10px 40px -10px rgba(0,0,0,0.25), 0 0 0 1px rgba(0,0,0,0.08)", borderRadius: 8, overflow: "hidden", background: "#fff" }}>
-                  {/* preview-animated layer */}
-                  <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", opacity: previewing ? 1 : 0, pointerEvents: "none" }}>
+                  {/* base slide background + non-animated render (always visible) */}
+                  <div style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", width: 1920, height: 1080, opacity: previewing ? 0 : 1, pointerEvents: "none" }}>
+                    <SlideRenderer slide={{ ...currentSlide, objects: [] }} />
+                  </div>
+                  {/* preview-animated layer (full slide with anim) */}
+                  <div key={previewKey} style={{ position: "absolute", inset: 0, transform: `scale(${scale})`, transformOrigin: "top left", width: 1920, height: 1080, opacity: previewing ? 1 : 0, pointerEvents: "none" }}>
                     <SlideRenderer slide={currentSlide} animated />
                   </div>
                   {/* edit interaction layer */}
