@@ -37,6 +37,7 @@ export default function Editor() {
   const [readOnly, setReadOnly] = useState(false);
   const clipboardRef = useRef<SlideObject | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentSlide = slides[currentIdx];
   const selectedObj = useMemo(() => currentSlide?.objects.find(o => o.id === selectedObjId) || null, [currentSlide, selectedObjId]);
@@ -236,19 +237,27 @@ export default function Editor() {
             <Button size="sm" variant="ghost" onClick={() => addObject(newShape("circle"))}><Circle className="w-4 h-4" /></Button>
             <Button size="sm" variant="ghost" onClick={() => addObject(newShape("triangle"))}><Triangle className="w-4 h-4" /></Button>
             <Button size="sm" variant="ghost" onClick={() => addObject(newShape("star"))}><Star className="w-4 h-4" /></Button>
+            <Button size="sm" variant="ghost" onClick={() => fileInputRef.current?.click()}>
+              <Upload className="w-4 h-4 mr-1" />Завантажити
+            </Button>
+            <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              if (f.size > 8 * 1024 * 1024) { toast.error("Максимум 8 МБ"); return; }
+              const reader = new FileReader();
+              reader.onload = () => { addObject(newImage(String(reader.result))); };
+              reader.readAsDataURL(f);
+              e.target.value = "";
+            }} />
             <Button size="sm" variant="ghost" onClick={async () => {
-              const url = prompt("URL картинки або згенерувати? Залиште порожнім, щоб згенерувати.");
-              if (url) addObject(newImage(url));
-              else {
-                const p = prompt("Опишіть картинку (англ. краще):");
-                if (!p) return;
-                toast.loading("Генерую картинку…", { id: "img" });
-                const { data, error } = await supabase.functions.invoke("generate-image", { body: { prompt: p } });
-                toast.dismiss("img");
-                if (error || !data?.imageUrl) { toast.error("Не вдалося згенерувати"); return; }
-                addObject(newImage(data.imageUrl));
-              }
-            }}><ImgIcon className="w-4 h-4 mr-1" />Картинка</Button>
+              const p = prompt("Опишіть картинку (англ. краще):");
+              if (!p) return;
+              toast.loading("Генерую картинку…", { id: "img" });
+              const { data, error } = await supabase.functions.invoke("generate-image", { body: { prompt: p } });
+              toast.dismiss("img");
+              if (error || !data?.imageUrl) { toast.error("Не вдалося згенерувати"); return; }
+              addObject(newImage(data.imageUrl));
+            }}><ImgIcon className="w-4 h-4 mr-1" />AI картинка</Button>
             <div className="flex-1" />
             <span className="text-xs text-muted-foreground">Слайд {currentIdx + 1} / {slides.length}</span>
             <Button size="sm" variant="ghost" onClick={playEditorPreview}><Sparkles className="w-4 h-4 mr-1" />Перегляд анімації</Button>
