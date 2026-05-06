@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SlideThumbnail } from "@/components/editor/SlideThumbnail";
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -36,7 +37,21 @@ export default function Dashboard() {
   async function load() {
     setLoading(true);
     const { data, error } = await supabase.from("presentations").select("*").order("updated_at", { ascending: false });
-    if (error) toast.error(error.message); else setPresentations(data || []);
+    if (error) { toast.error(error.message); setLoading(false); return; }
+    const list = data || [];
+    // Fetch first slide for each to use as preview
+    const ids = list.map((p: any) => p.id);
+    if (ids.length) {
+      const { data: firstSlides } = await supabase
+        .from("slides")
+        .select("presentation_id,position,objects,background")
+        .in("presentation_id", ids)
+        .eq("position", 0);
+      const byId: Record<string, any> = {};
+      (firstSlides || []).forEach((s: any) => { byId[s.presentation_id] = s; });
+      list.forEach((p: any) => { p.firstSlide = byId[p.id]; });
+    }
+    setPresentations(list);
     setLoading(false);
   }
 
@@ -117,9 +132,14 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {presentations.map((p) => (
               <div key={p.id} className="group bg-card rounded-xl border overflow-hidden hover:shadow-lg transition-all">
-                <div className="aspect-video bg-muted flex items-center justify-center cursor-pointer" onClick={() => navigate(`/editor/${p.id}`)}>
-                  {p.thumbnail ? <img src={p.thumbnail} alt={p.title} className="w-full h-full object-cover" />
-                    : <Sparkles className="w-10 h-10 text-muted-foreground/40" />}
+                <div className="aspect-video bg-muted relative cursor-pointer overflow-hidden" onClick={() => navigate(`/editor/${p.id}`)}>
+                  {p.thumbnail ? (
+                    <img src={p.thumbnail} alt={p.title} className="w-full h-full object-cover" />
+                  ) : p.firstSlide ? (
+                    <SlideThumbnail slide={p.firstSlide} />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center"><Sparkles className="w-10 h-10 text-muted-foreground/40" /></div>
+                  )}
                 </div>
                 <div className="p-3 flex items-center justify-between gap-2">
                   <div className="min-w-0">
