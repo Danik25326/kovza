@@ -1,5 +1,5 @@
 import type { Slide } from "@/types/slide";
-import { SlideRenderer } from "./SlideRenderer";
+import { SlideThumbnail } from "./SlideThumbnail";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2, Copy } from "lucide-react";
 
@@ -27,11 +27,7 @@ export function SlidesSidebar({ slides, currentIdx, onSelect, onAdd, onDelete, o
               className={`w-full rounded-lg overflow-hidden border-2 transition-all ${i === currentIdx ? "border-primary shadow-lg" : "border-border hover:border-primary/40"}`}
             >
               <div className="relative" style={{ width: "100%", paddingBottom: "56.25%", overflow: "hidden", background: "#fff" }}>
-                <div style={{ position: "absolute", inset: 0 }}>
-                  <div style={{ width: 1920, height: 1080, transform: "scale(0.105)", transformOrigin: "top left" }}>
-                    <SlideRenderer slide={s} />
-                  </div>
-                </div>
+                <SlideThumbnail slide={s} />
               </div>
               <div className="px-2 py-1 text-xs flex items-center justify-between bg-card">
                 <span>{i + 1}</span>
