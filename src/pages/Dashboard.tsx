@@ -71,7 +71,9 @@ export default function Dashboard() {
       const { data, error } = await supabase.functions.invoke("generate-presentation", {
         body: { topic: aiTopic, slideCount: aiCount, audience: aiAudience },
       });
-      if (error) throw error;
+      // Surface the server-side error message (invoke wraps non-2xx as a generic error).
+      if (data?.error) throw new Error(data.error);
+      if (error) throw new Error(error.message || "Помилка генерації");
       if (data?.presentationId) {
         toast.success("Презентацію створено!");
         navigate(`/editor/${data.presentationId}`);
