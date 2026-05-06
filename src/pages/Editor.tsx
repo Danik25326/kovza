@@ -10,7 +10,7 @@ import { SlideRenderer } from "@/components/editor/SlideRenderer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2 } from "lucide-react";
+import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2, Upload } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
