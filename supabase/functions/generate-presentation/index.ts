@@ -112,6 +112,7 @@ const deckTool = {
             type: "object",
             properties: {
               layout: { type: "string" },
+              imageSide: { type: "string", enum: ["left", "right"], description: "Сторона, де буде картинка. Текст іде на протилежну сторону." },
               background: {
                 type: "object",
                 properties: { type: { type: "string", enum: ["color", "gradient"] }, value: { type: "string" } },
