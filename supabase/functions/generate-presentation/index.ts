@@ -268,20 +268,35 @@ function ensureContrast(objects: any[], bgValue: any) {
 }
 
 async function generateSlideImage(prompt: string): Promise<string | null> {
-  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-  if (!LOVABLE_API_KEY || !prompt) return null;
-  const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "google/gemini-2.5-flash-image",
-      messages: [{ role: "user", content: `Modern 16:9 presentation visual, clean professional illustration/photo collage, no text, vivid but tasteful, high quality: ${prompt}` }],
-      modalities: ["image", "text"],
-    }),
-  });
-  if (!resp.ok) return null;
-  const data = await resp.json();
-  return data.choices?.[0]?.message?.images?.[0]?.image_url?.url || null;
+  const TOGETHER_API_KEY = Deno.env.get("TOGETHER_API_KEY");
+  if (!TOGETHER_API_KEY || !prompt) return null;
+  try {
+    const resp = await fetch("https://api.together.xyz/v1/images/generations", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOGETHER_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "black-forest-labs/FLUX.1-schnell-Free",
+        prompt: `Modern 16:9 presentation visual, clean professional illustration, no text, vivid but tasteful, high quality: ${prompt}`,
+        width: 1024,
+        height: 768,
+        steps: 4,
+        n: 1,
+        response_format: "b64_json",
+      }),
+    });
+    if (!resp.ok) {
+      console.error("Together image error:", resp.status, await resp.text());
+      return null;
+    }
+    const data = await resp.json();
+    const item = data.data?.[0];
+    if (item?.b64_json) return `data:image/png;base64,${item.b64_json}`;
+    if (item?.url) return item.url;
+    return null;
+  } catch (e) {
+    console.error("Together image exception:", e);
+    return null;
+  }
 }
 
 function createImageObject(src: string, imageSide: "left" | "right") {
