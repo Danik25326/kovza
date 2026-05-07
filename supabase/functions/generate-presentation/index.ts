@@ -307,10 +307,11 @@ serve(async (req) => {
     const { topic, slideCount = 8, audience = "" } = await req.json();
     if (!topic) throw new Error("Тема обов'язкова");
 
+    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("Lovable AI не налаштовано");
+    if (!GROQ_API_KEY) throw new Error("GROQ_API_KEY не налаштовано");
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("Backend не налаштовано");
 
     const authHeader = req.headers.get("Authorization") || "";
@@ -320,14 +321,14 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+        Authorization: `Bearer ${GROQ_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "openai/gpt-oss-120b",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\nЗроби різноманітні слайди з imagePrompt, декоративними фігурами, діаграмами та click-анімаціями для кожного важливого об'єкта.` },
@@ -339,11 +340,11 @@ serve(async (req) => {
     });
 
     if (!response.ok) {
-      if (response.status === 429) return new Response(JSON.stringify({ error: "Lovable AI зараз перевантажений. Спробуйте ще раз за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      if (response.status === 402) return new Response(JSON.stringify({ error: "Закінчилися кредити Lovable AI. Поповніть Usage у workspace settings." }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 429) return new Response(JSON.stringify({ error: "Groq зараз перевантажений. Спробуйте ще раз за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 401) return new Response(JSON.stringify({ error: "Невірний GROQ_API_KEY." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       const errText = await response.text();
-      console.error("Lovable AI error:", response.status, errText);
-      throw new Error(`Lovable AI: ${response.status}`);
+      console.error("Groq error:", response.status, errText);
+      throw new Error(`Groq: ${response.status} ${errText.slice(0, 200)}`);
     }
 
     const data = await response.json();
