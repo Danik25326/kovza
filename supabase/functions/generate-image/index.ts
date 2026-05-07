@@ -12,32 +12,34 @@ serve(async (req) => {
     const { prompt } = await req.json();
     if (!prompt) throw new Error("prompt required");
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY missing");
+    const TOGETHER_API_KEY = Deno.env.get("TOGETHER_API_KEY");
+    if (!TOGETHER_API_KEY) throw new Error("TOGETHER_API_KEY missing");
 
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const resp = await fetch("https://api.together.xyz/v1/images/generations", {
       method: "POST",
-      headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${TOGETHER_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash-image",
-        messages: [{ role: "user", content: `High quality presentation slide image, professional, modern: ${prompt}` }],
-        modalities: ["image", "text"],
+        model: "black-forest-labs/FLUX.1-schnell-Free",
+        prompt: `High quality presentation slide image, professional, modern, no text: ${prompt}`,
+        width: 1024,
+        height: 768,
+        steps: 4,
+        n: 1,
+        response_format: "b64_json",
       }),
     });
 
     if (!resp.ok) {
       if (resp.status === 429) {
-        return new Response(JSON.stringify({ error: "Перевищено ліміт запитів. Спробуйте за мить." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-      if (resp.status === 402) {
-        return new Response(JSON.stringify({ error: "Закінчилися кредити Lovable AI." }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ error: "Перевищено ліміт запитів Together AI. Спробуйте за мить." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       const t = await resp.text();
-      throw new Error(`AI Gateway ${resp.status}: ${t}`);
+      throw new Error(`Together AI ${resp.status}: ${t}`);
     }
 
     const data = await resp.json();
-    const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+    const item = data.data?.[0];
+    const imageUrl = item?.b64_json ? `data:image/png;base64,${item.b64_json}` : item?.url || null;
     return new Response(JSON.stringify({ imageUrl }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

@@ -336,6 +336,7 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
+    const userPrompt = `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\n\nПоверни ТІЛЬКИ валідний JSON без коментарів і без markdown-блоків, рівно за такою структурою:\n{\n  "title": "...",\n  "theme": {"primary":"#hex","background":"#hex","text":"#hex","font":"Inter|Playfair Display|Space Grotesk|Montserrat"},\n  "slides": [ { "layout": "...", "imageSide": "left|right", "background": {"type":"color|gradient","value":"..."}, "imagePrompt": "english desc", "objects": [ ... ] } ]\n}\nКожен слайд: 3-5 об'єктів. Текст коротший — щоб JSON вмістився.`;
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -346,11 +347,11 @@ serve(async (req) => {
         model: "openai/gpt-oss-120b",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\nЗроби різноманітні слайди з imagePrompt, декоративними фігурами, діаграмами та click-анімаціями для кожного важливого об'єкта.` },
+          { role: "user", content: userPrompt },
         ],
-        temperature: 0.8,
-        tools: [deckTool],
-        tool_choice: { type: "function", function: { name: "create_presentation_deck" } },
+        temperature: 0.7,
+        max_tokens: 16000,
+        response_format: { type: "json_object" },
       }),
     });
 
@@ -363,8 +364,16 @@ serve(async (req) => {
     }
 
     const data = await response.json();
-    const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-    const deck = typeof args === "string" ? JSON.parse(args) : args;
+    const content = data.choices?.[0]?.message?.content;
+    if (!content) throw new Error("Groq повернув порожню відповідь");
+    let deck: any;
+    try {
+      deck = JSON.parse(content);
+    } catch {
+      const m = content.match(/\{[\s\S]*\}/);
+      if (!m) throw new Error("Не вдалось розпарсити JSON від Groq");
+      deck = JSON.parse(m[0]);
+    }
     const { presentationId } = await persistDeck(supabase, user.id, deck, Math.max(3, Math.min(15, Number(slideCount) || 8)));
 
     return new Response(JSON.stringify({ presentationId, title: deck.title }), {
