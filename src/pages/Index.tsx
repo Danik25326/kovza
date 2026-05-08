@@ -42,7 +42,7 @@ export default function Index() {
           className="max-w-4xl mx-auto text-center"
         >
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-card border text-sm mb-6">
-            <Sparkles className="w-4 h-4 text-primary" /> Працює на Lovable AI
+            <Sparkles className="w-4 h-4 text-primary" /> Працює на Groq і Together AI
           </div>
           <h1 className="text-5xl md:text-7xl font-bold tracking-tight mb-6">
             Презентації, які
