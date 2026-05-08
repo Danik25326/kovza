@@ -288,7 +288,7 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const requestedSlides = Math.max(3, Math.min(6, Number(slideCount) || 6));
+    const requestedSlides = Math.max(3, Math.min(15, Number(slideCount) || 8));
     const userPrompt = `topic:${String(topic).slice(0, 300)}\naudience:${String(audience || "general").slice(0, 120)}\nslides:${requestedSlides}\nReturn compact JSON only. Use 3 short text objects per slide. No long notes.`;
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -297,13 +297,13 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "openai/gpt-oss-120b",
+        model: "llama-3.1-8b-instant",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
         ],
         temperature: 0.7,
-        max_tokens: 6000,
+        max_tokens: 8000,
         response_format: { type: "json_object" },
       }),
     });
