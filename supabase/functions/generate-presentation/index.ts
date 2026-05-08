@@ -276,7 +276,6 @@ serve(async (req) => {
     if (!topic) throw new Error("Тема обов'язкова");
 
     const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
     if (!GROQ_API_KEY) throw new Error("GROQ_API_KEY не налаштовано");
@@ -289,7 +288,8 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const userPrompt = `Тема: ${topic}\nАудиторія: ${audience || "не вказано"}\nКількість слайдів: ${slideCount}\n\nПоверни ТІЛЬКИ валідний JSON без коментарів і без markdown-блоків, рівно за такою структурою:\n{\n  "title": "...",\n  "theme": {"primary":"#hex","background":"#hex","text":"#hex","font":"Inter|Playfair Display|Space Grotesk|Montserrat"},\n  "slides": [ { "layout": "...", "imageSide": "left|right", "background": {"type":"color|gradient","value":"..."}, "imagePrompt": "english desc", "objects": [ ... ] } ]\n}\nКожен слайд: 3-5 об'єктів. Текст коротший — щоб JSON вмістився.`;
+    const requestedSlides = Math.max(3, Math.min(6, Number(slideCount) || 6));
+    const userPrompt = `topic:${String(topic).slice(0, 300)}\naudience:${String(audience || "general").slice(0, 120)}\nslides:${requestedSlides}\nReturn compact JSON only. Use 3 short text objects per slide. No long notes.`;
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -303,13 +303,13 @@ serve(async (req) => {
           { role: "user", content: userPrompt },
         ],
         temperature: 0.7,
-        max_tokens: 16000,
+        max_tokens: 6000,
         response_format: { type: "json_object" },
       }),
     });
 
     if (!response.ok) {
-      if (response.status === 429) return new Response(JSON.stringify({ error: "Groq зараз перевантажений. Спробуйте ще раз за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 429 || response.status === 413) return new Response(JSON.stringify({ error: "Groq API перевищив ліміт токенів/запитів. Я зменшив генерацію до 6 слайдів — спробуйте ще раз за хвилину або виберіть менше слайдів." }), { status: response.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       if (response.status === 401) return new Response(JSON.stringify({ error: "Невірний GROQ_API_KEY." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       const errText = await response.text();
       console.error("Groq error:", response.status, errText);
@@ -327,7 +327,7 @@ serve(async (req) => {
       if (!m) throw new Error("Не вдалось розпарсити JSON від Groq");
       deck = JSON.parse(m[0]);
     }
-    const { presentationId } = await persistDeck(supabase, user.id, deck, Math.max(3, Math.min(15, Number(slideCount) || 8)));
+    const { presentationId } = await persistDeck(supabase, user.id, deck, requestedSlides);
 
     return new Response(JSON.stringify({ presentationId, title: deck.title }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
