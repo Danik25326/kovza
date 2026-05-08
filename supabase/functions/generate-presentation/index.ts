@@ -6,56 +6,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const SYSTEM_PROMPT = `Ти — артдиректор сучасного генератора презентацій рівня Tome/Gamma/Canva. Створи українською мовою готову презентацію як JSON-структуру.
-
-Жорсткі правила дизайну:
-- НЕ роби білий фон із простим текстом. Кожен слайд має виглядати як дизайнерський постер/інфографіка.
-- Кожен слайд має різну композицію: hero, split, asymmetric, stats, timeline, cards, quote, diagram.
-- Декоративні фігури (blob/circle/rect) — МАКСИМУМ 1 на слайд, і ТІЛЬКИ якщо вона візуально доповнює композицію. НЕ додавай зайвих порожніх кругів/прямокутників «для краси».
-- Замість порожніх фігур краще додай ТЕКСТ всередині фігури (велике число зі статистикою, короткий бейдж, цитата).
-- Текст не має бути як документ: короткі фрази, різні розміри, різні позиції, ієрархія.
-- Канва 1920x1080. Об'єкти не повинні виходити за межі слайду.
-- КРИТИЧНО: колір тексту ОБОВ'ЯЗКОВО максимально контрастний до фону. Темний фон → #ffffff/#fde047. Світлий фон → #0f172a/#1e293b. НІКОЛИ не роби сірий текст на сірому фоні.
-- На кожному слайді вкажи "imageSide": "left" або "right" — куди піде картинка. Чергуй сторони між слайдами.
-- ЗАБОРОНЕНО ставити текст поверх картинки. Якщо imageSide="right" — текст і фігури в ЛІВІЙ половині (x: 80..980, width ≤ 950). Якщо imageSide="left" — текст і фігури в ПРАВІЙ половині (x: 940..1840, x+width ≤ 1840).
-- Для КОЖНОГО важливого об'єкта додай animation з trigger:"click" і послідовним order. Учитель відкриває інформацію поступово.
-- Створи детальний imagePrompt англійською для кожного слайду.
-
-Поверни лише валідні дані для структури:
-{
-  "title": "Назва презентації",
-  "theme": {"primary":"#hex","background":"#hex","text":"#hex","font":"Inter|Playfair Display|Space Grotesk|Montserrat"},
-  "slides": [
-    {
-      "layout": "hero|split-left|split-right|grid|centered|asymmetric|quote|stats",
-      "background": {"type":"gradient|color","value":"linear-gradient(...) або #hex"},
-      "imagePrompt": "детальний англ. опис картинки для AI, або null",
-      "objects": [
-        {
-          "type": "text",
-          "content": "текст з емодзі",
-          "x": 0-1920, "y": 0-1080, "width": число, "height": число,
-          "fontSize": 16-140,
-          "fontWeight": "300|400|600|700|900",
-          "color": "#hex",
-          "align": "left|center|right",
-          "rotation": 0,
-          "animation": {"type":"fadeIn|slideUp|slideLeft|slideRight|zoomIn|bounceIn|typewriter","delay":0,"duration":600,"order":1}
-        },
-        {
-          "type": "shape",
-          "shape": "circle|rect|blob|triangle",
-          "x": число, "y": число, "width": число, "height": число,
-          "color": "#hex з прозорістю",
-          "rotation": 0,
-          "animation": {"type":"fadeIn|zoomIn","delay":0,"duration":500,"order":0}
-        }
-      ]
-    }
-  ]
-}
-
-Анімації: entrance для поетапного відкриття: fadeIn, slideUp, slideLeft, slideRight, zoomIn, bounceIn, rotateIn, typewriter. order починай з 0 на кожному слайді.`;
+const SYSTEM_PROMPT = `Створи українську презентацію як СТИСЛИЙ валідний JSON без markdown.
+Правила: canvas 1920x1080; 3-4 короткі text objects на слайд; максимум 1 shape; контрастний текст; imageSide чергуй left/right; текст не на стороні imageSide; кожен object має animation {type,order,trigger:"click"}.
+Формат: {"title":"...","theme":{"primary":"#hex","background":"#hex","text":"#hex","font":"Inter"},"slides":[{"layout":"hero|split|stats|quote|grid","imageSide":"left|right","background":{"type":"color|gradient","value":"#hex або linear-gradient(...)"},"imagePrompt":"short English prompt, no text","objects":[{"type":"text","content":"коротко","x":80,"y":120,"width":850,"height":100,"fontSize":56,"fontWeight":"700","color":"#fff","align":"left","rotation":0,"animation":{"type":"fadeIn","order":0,"trigger":"click"}}]}]}`;
 
 const objectSchema = {
   type: "object",
