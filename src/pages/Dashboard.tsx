@@ -73,7 +73,14 @@ export default function Dashboard() {
       });
       // Surface the server-side error message (invoke wraps non-2xx as a generic error).
       if (data?.error) throw new Error(data.error);
-      if (error) throw new Error(error.message || "Помилка генерації");
+      if (error) {
+        const fnError: any = error;
+        if (typeof fnError.context?.json === "function") {
+          const details = await fnError.context.json().catch(() => null);
+          if (details?.error) throw new Error(details.error);
+        }
+        throw new Error(error.message || "Помилка генерації");
+      }
       if (data?.presentationId) {
         toast.success("Презентацію створено!");
         navigate(`/editor/${data.presentationId}`);
