@@ -300,8 +300,9 @@ serve(async (req) => {
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
           generationConfig: {
             temperature: 0.7,
-            maxOutputTokens: 16000,
+            maxOutputTokens: 32000,
             responseMimeType: "application/json",
+            thinkingConfig: { thinkingBudget: 0 },
           },
         }),
       },
@@ -316,15 +317,62 @@ serve(async (req) => {
     }
 
     const data = await response.json();
-    const content = data.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join("") || "";
+    const candidate = data.candidates?.[0];
+    const content = candidate?.content?.parts?.map((p: any) => p.text).join("") || "";
     if (!content) throw new Error("Gemini повернув порожню відповідь");
+    const finishReason = candidate?.finishReason;
     let deck: any;
     try {
       deck = JSON.parse(content);
     } catch {
-      const m = content.match(/\{[\s\S]*\}/);
-      if (!m) throw new Error("Не вдалось розпарсити JSON від Gemini");
-      deck = JSON.parse(m[0]);
+      // Try to repair truncated JSON: extract from first { and auto-close braces/brackets
+      let s = content.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+      const start = s.indexOf("{");
+      if (start === -1) throw new Error("Не вдалось розпарсити JSON від Gemini");
+      s = s.slice(start);
+      // Cut off at last complete object/array boundary
+      let repaired = s.replace(/,\s*([}\]])/g, "$1");
+      // Auto-close: count unmatched braces/brackets ignoring strings
+      let inStr = false, esc = false, depthC = 0, depthS = 0;
+      let lastSafe = -1;
+      for (let i = 0; i < repaired.length; i++) {
+        const ch = repaired[i];
+        if (esc) { esc = false; continue; }
+        if (ch === "\\") { esc = true; continue; }
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (inStr) continue;
+        if (ch === "{") depthC++;
+        else if (ch === "}") depthC--;
+        else if (ch === "[") depthS++;
+        else if (ch === "]") depthS--;
+        if (depthC >= 0 && depthS >= 0) lastSafe = i;
+      }
+      if (inStr) repaired = repaired.slice(0, lastSafe + 1);
+      // Append missing closers
+      let tail = "";
+      // Re-count after potential trim
+      let c2 = 0, s2 = 0; inStr = false; esc = false;
+      for (const ch of repaired) {
+        if (esc) { esc = false; continue; }
+        if (ch === "\\") { esc = true; continue; }
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (inStr) continue;
+        if (ch === "{") c2++;
+        else if (ch === "}") c2--;
+        else if (ch === "[") s2++;
+        else if (ch === "]") s2--;
+      }
+      // Strip trailing partial token after last complete value
+      repaired = repaired.replace(/,\s*"[^"]*"?\s*:?\s*[^,}\]]*$/, "");
+      repaired = repaired.replace(/,\s*([}\]])/g, "$1");
+      while (s2-- > 0) tail += "]";
+      while (c2-- > 0) tail += "}";
+      try {
+        deck = JSON.parse(repaired + tail);
+        console.warn("Repaired truncated JSON. finishReason:", finishReason);
+      } catch (e) {
+        throw new Error(`Не вдалось розпарсити JSON від Gemini (finishReason=${finishReason}): ${(e as Error).message}`);
+      }
     }
     const { presentationId } = await persistDeck(supabase, user.id, deck, requestedSlides);
 
