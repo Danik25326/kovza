@@ -337,8 +337,8 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const requestedSlides = Math.max(3, Math.min(15, Number(slideCount) || 8));
-    const userPrompt = `topic:${String(topic).slice(0, 300)}\naudience:${String(audience || "general").slice(0, 120)}\nslides:${requestedSlides}\nReturn compact JSON only. Use 3 short text objects per slide. No long notes.`;
+    const requestedSlides = Math.max(3, Math.min(12, Number(slideCount) || 8));
+    const userPrompt = `topic:${String(topic).slice(0, 220)}\naudience:${String(audience || "general").slice(0, 90)}\nslides:${requestedSlides}\nReturn compact JSON only. No objects/coordinates/notes.`;
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
@@ -348,8 +348,8 @@ serve(async (req) => {
           systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
           generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 32000,
+            temperature: 0.45,
+            maxOutputTokens: 8192,
             responseMimeType: "application/json",
             thinkingConfig: { thinkingBudget: 0 },
           },
