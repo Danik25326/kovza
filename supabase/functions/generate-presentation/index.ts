@@ -6,9 +6,10 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const SYSTEM_PROMPT = `Створи українську презентацію як СТИСЛИЙ валідний JSON без markdown.
-Правила: canvas 1920x1080; 3-4 короткі text objects на слайд; максимум 1 shape; контрастний текст; imageSide чергуй left/right; текст не на стороні imageSide; кожен object має animation {type,order,trigger:"click"}.
-Формат: {"title":"...","theme":{"primary":"#hex","background":"#hex","text":"#hex","font":"Inter"},"slides":[{"layout":"hero|split|stats|quote|grid","imageSide":"left|right","background":{"type":"color|gradient","value":"#hex або linear-gradient(...)"},"imagePrompt":"short English prompt, no text","objects":[{"type":"text","content":"коротко","x":80,"y":120,"width":850,"height":100,"fontSize":56,"fontWeight":"700","color":"#fff","align":"left","rotation":0,"animation":{"type":"fadeIn","order":0,"trigger":"click"}}]}]}`;
+const SYSTEM_PROMPT = `Створи українську презентацію як ДУЖЕ КОМПАКТНИЙ валідний JSON без markdown.
+Генеруй тільки зміст і візуальні промпти — НЕ генеруй objects, координати, notes або довгі тексти. Це економить токени.
+Правила: рівно потрібна кількість slides; headline до 7 слів; body до 18 слів; accent до 5 слів; imagePrompt англійською, без тексту на картинці; imageSide чергуй left/right; різні layouts.
+Формат: {"title":"...","theme":{"primary":"#hex","background":"#hex","text":"#hex","font":"Inter"},"slides":[{"layout":"hero|split|stats|quote|grid","imageSide":"left|right","background":{"type":"color|gradient","value":"#hex або linear-gradient(135deg,#hex,#hex)"},"headline":"...","body":"...","accent":"...","imagePrompt":"short English visual prompt, no text"}]}`;
 
 const objectSchema = {
   type: "object",
