@@ -6,9 +6,10 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const SYSTEM_PROMPT = `Створи українську презентацію як СТИСЛИЙ валідний JSON без markdown.
-Правила: canvas 1920x1080; 3-4 короткі text objects на слайд; максимум 1 shape; контрастний текст; imageSide чергуй left/right; текст не на стороні imageSide; кожен object має animation {type,order,trigger:"click"}.
-Формат: {"title":"...","theme":{"primary":"#hex","background":"#hex","text":"#hex","font":"Inter"},"slides":[{"layout":"hero|split|stats|quote|grid","imageSide":"left|right","background":{"type":"color|gradient","value":"#hex або linear-gradient(...)"},"imagePrompt":"short English prompt, no text","objects":[{"type":"text","content":"коротко","x":80,"y":120,"width":850,"height":100,"fontSize":56,"fontWeight":"700","color":"#fff","align":"left","rotation":0,"animation":{"type":"fadeIn","order":0,"trigger":"click"}}]}]}`;
+const SYSTEM_PROMPT = `Створи українську презентацію як ДУЖЕ КОМПАКТНИЙ валідний JSON без markdown.
+Генеруй тільки зміст і візуальні промпти — НЕ генеруй objects, координати, notes або довгі тексти. Це економить токени.
+Правила: рівно потрібна кількість slides; headline до 7 слів; body до 18 слів; accent до 5 слів; imagePrompt англійською, без тексту на картинці; imageSide чергуй left/right; різні layouts.
+Формат: {"title":"...","theme":{"primary":"#hex","background":"#hex","text":"#hex","font":"Inter"},"slides":[{"layout":"hero|split|stats|quote|grid","imageSide":"left|right","background":{"type":"color|gradient","value":"#hex або linear-gradient(135deg,#hex,#hex)"},"headline":"...","body":"...","accent":"...","imagePrompt":"short English visual prompt, no text"}]}`;
 
 const objectSchema = {
   type: "object",
@@ -126,6 +127,24 @@ function clampNumber(value: any, min: number, max: number, fallback: number) {
   return Math.max(min, Math.min(max, Number.isFinite(n) ? n : fallback));
 }
 
+function buildObjectsFromSlide(deck: any, slide: any, i: number, imageSide: "left" | "right") {
+  const dark = isDarkBackground(slide.background?.value || deck?.theme?.background);
+  const color = dark ? "#ffffff" : (deck?.theme?.text || "#0f172a");
+  const muted = dark ? "#fde68a" : "#475569";
+  const accent = deck?.theme?.primary || (dark ? "#facc15" : "#2563eb");
+  const left = imageSide === "right";
+  const x = left ? 120 : 980;
+  const headline = String(slide.headline || (i === 0 ? deck?.title : `Слайд ${i + 1}`)).slice(0, 90);
+  const body = String(slide.body || slide.imagePrompt || "Ключова ідея презентації").slice(0, 180);
+  const accentText = String(slide.accent || `${i + 1}` || "AI").slice(0, 40);
+  return [
+    { type: "shape", shape: "blob", x: x - 42, y: 86, width: 260, height: 260, color: `${accent}33`, rotation: left ? -8 : 8, animation: { type: "fadeIn", order: 0 } },
+    { type: "text", content: headline, x, y: 210, width: 760, height: 180, fontSize: i === 0 ? 74 : 60, fontWeight: "900", color, align: "left", rotation: 0, animation: { type: "slideUp", order: 1 } },
+    { type: "text", content: body, x, y: 430, width: 720, height: 150, fontSize: 34, fontWeight: "500", color: muted, align: "left", rotation: 0, animation: { type: "fadeIn", order: 2 } },
+    { type: "text", content: accentText, x, y: 650, width: 520, height: 90, fontSize: 42, fontWeight: "800", color: accent, align: "left", rotation: 0, animation: { type: "slideRight", order: 3 } },
+  ];
+}
+
 async function persistDeck(supabase: any, userId: string, deck: any, slideCount: number) {
   const title = String(deck?.title || "AI презентація").slice(0, 120);
   const theme = deck?.theme || { primary: "#6366f1", background: "#ffffff", text: "#0f172a", font: "Inter" };
@@ -137,7 +156,8 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   const slides = rawSlides.map((slide: any, i: number) => {
     const generatedImage = imageResults[i].status === "fulfilled" ? imageResults[i].value : null;
     const imageSide: "left" | "right" = slide.imageSide === "left" ? "left" : (slide.imageSide === "right" ? "right" : (i % 2 === 0 ? "right" : "left"));
-    let normalizedObjects = (Array.isArray(slide.objects) ? slide.objects : [])
+    const sourceObjects = Array.isArray(slide.objects) && slide.objects.length ? slide.objects : buildObjectsFromSlide(deck, slide, i, imageSide);
+    let normalizedObjects = sourceObjects
       .map((o: any, idx: number) => normalizeObject(o, idx, imageSide))
       .filter(Boolean) as any[];
     // Limit decorative shapes to at most 1 per slide (drop empties beyond the first).
@@ -317,8 +337,8 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Увійдіть в акаунт, щоб генерувати презентації" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const requestedSlides = Math.max(3, Math.min(15, Number(slideCount) || 8));
-    const userPrompt = `topic:${String(topic).slice(0, 300)}\naudience:${String(audience || "general").slice(0, 120)}\nslides:${requestedSlides}\nReturn compact JSON only. Use 3 short text objects per slide. No long notes.`;
+    const requestedSlides = Math.max(3, Math.min(12, Number(slideCount) || 8));
+    const userPrompt = `topic:${String(topic).slice(0, 220)}\naudience:${String(audience || "general").slice(0, 90)}\nslides:${requestedSlides}\nReturn compact JSON only. No objects/coordinates/notes.`;
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
@@ -328,8 +348,8 @@ serve(async (req) => {
           systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
           generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 32000,
+            temperature: 0.45,
+            maxOutputTokens: 8192,
             responseMimeType: "application/json",
             thinkingConfig: { thinkingBudget: 0 },
           },
