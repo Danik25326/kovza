@@ -275,10 +275,10 @@ serve(async (req) => {
     const { topic, slideCount = 8, audience = "" } = await req.json();
     if (!topic) throw new Error("Тема обов'язкова");
 
-    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
+    const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
-    if (!GROQ_API_KEY) throw new Error("GROQ_API_KEY не налаштовано");
+    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY не налаштовано");
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("Backend не налаштовано");
 
     const authHeader = req.headers.get("Authorization") || "";
@@ -290,41 +290,40 @@ serve(async (req) => {
 
     const requestedSlides = Math.max(3, Math.min(15, Number(slideCount) || 8));
     const userPrompt = `topic:${String(topic).slice(0, 300)}\naudience:${String(audience || "general").slice(0, 120)}\nslides:${requestedSlides}\nReturn compact JSON only. Use 3 short text objects per slide. No long notes.`;
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${GROQ_API_KEY}`,
-        "Content-Type": "application/json",
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 16000,
+            responseMimeType: "application/json",
+          },
+        }),
       },
-      body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.7,
-        max_tokens: 8000,
-        response_format: { type: "json_object" },
-      }),
-    });
+    );
 
     if (!response.ok) {
-      if (response.status === 429 || response.status === 413) return new Response(JSON.stringify({ error: "Groq API перевищив ліміт токенів/запитів. Я зменшив генерацію до 6 слайдів — спробуйте ще раз за хвилину або виберіть менше слайдів." }), { status: response.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      if (response.status === 401) return new Response(JSON.stringify({ error: "Невірний GROQ_API_KEY." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 429) return new Response(JSON.stringify({ error: "Gemini API перевищив ліміт запитів. Спробуйте за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (response.status === 401 || response.status === 403) return new Response(JSON.stringify({ error: "Невірний GEMINI_API_KEY." }), { status: response.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       const errText = await response.text();
-      console.error("Groq error:", response.status, errText);
-      throw new Error(`Groq: ${response.status} ${errText.slice(0, 200)}`);
+      console.error("Gemini error:", response.status, errText);
+      throw new Error(`Gemini: ${response.status} ${errText.slice(0, 200)}`);
     }
 
     const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) throw new Error("Groq повернув порожню відповідь");
+    const content = data.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join("") || "";
+    if (!content) throw new Error("Gemini повернув порожню відповідь");
     let deck: any;
     try {
       deck = JSON.parse(content);
     } catch {
       const m = content.match(/\{[\s\S]*\}/);
-      if (!m) throw new Error("Не вдалось розпарсити JSON від Groq");
+      if (!m) throw new Error("Не вдалось розпарсити JSON від Gemini");
       deck = JSON.parse(m[0]);
     }
     const { presentationId } = await persistDeck(supabase, user.id, deck, requestedSlides);
