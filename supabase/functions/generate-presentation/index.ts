@@ -221,35 +221,64 @@ function ensureContrast(objects: any[], bgValue: any) {
 }
 
 async function generateSlideImage(prompt: string): Promise<string | null> {
+  const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
+  if (!GEMINI_API_KEY || !prompt) return null;
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [{ text: `Modern 16:9 presentation visual, clean professional illustration, no text, vivid but tasteful, high quality: ${prompt}` }],
+          }],
+          generationConfig: { responseModalities: ["IMAGE"] },
+        }),
+      },
+    );
+    if (!resp.ok) {
+      console.error("Gemini image error:", resp.status, await resp.text());
+      // Fallback to Together if Gemini image fails
+      return await togetherImageFallback(prompt);
+    }
+    const data = await resp.json();
+    const parts = data.candidates?.[0]?.content?.parts || [];
+    for (const p of parts) {
+      const inline = p.inlineData || p.inline_data;
+      if (inline?.data) {
+        const mime = inline.mimeType || inline.mime_type || "image/png";
+        return `data:${mime};base64,${inline.data}`;
+      }
+    }
+    return await togetherImageFallback(prompt);
+  } catch (e) {
+    console.error("Gemini image exception:", e);
+    return await togetherImageFallback(prompt);
+  }
+}
+
+async function togetherImageFallback(prompt: string): Promise<string | null> {
   const TOGETHER_API_KEY = Deno.env.get("TOGETHER_API_KEY");
-  if (!TOGETHER_API_KEY || !prompt) return null;
+  if (!TOGETHER_API_KEY) return null;
   try {
     const resp = await fetch("https://api.together.xyz/v1/images/generations", {
       method: "POST",
       headers: { Authorization: `Bearer ${TOGETHER_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "black-forest-labs/FLUX.1-schnell-Free",
-        prompt: `Modern 16:9 presentation visual, clean professional illustration, no text, vivid but tasteful, high quality: ${prompt}`,
-        width: 1024,
-        height: 768,
-        steps: 4,
-        n: 1,
-        response_format: "b64_json",
+        prompt: `Modern 16:9 presentation visual, clean professional illustration, no text: ${prompt}`,
+        width: 1024, height: 768, steps: 4, n: 1, response_format: "b64_json",
       }),
     });
-    if (!resp.ok) {
-      console.error("Together image error:", resp.status, await resp.text());
-      return null;
-    }
+    if (!resp.ok) return null;
     const data = await resp.json();
     const item = data.data?.[0];
     if (item?.b64_json) return `data:image/png;base64,${item.b64_json}`;
     if (item?.url) return item.url;
     return null;
-  } catch (e) {
-    console.error("Together image exception:", e);
-    return null;
-  }
+  } catch { return null; }
 }
 
 function createImageObject(src: string, imageSide: "left" | "right") {
