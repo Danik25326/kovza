@@ -242,76 +242,50 @@ function ensureContrast(objects: any[], bgValue: any) {
 
 async function generateSlideImage(prompt: string): Promise<string | null> {
   const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-  if (!GEMINI_API_KEY || !prompt) {
-    console.error("generateSlideImage: missing key or prompt");
-    return null;
+  if (!prompt) return null;
+
+  // Try gemini-2.0-flash-preview-image-generation (free)
+  if (GEMINI_API_KEY) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${GEMINI_API_KEY}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: `Modern 16:9 presentation illustration, no text, professional, vivid: ${prompt}` }] }],
+            generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+          }),
+        },
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const parts = data.candidates?.[0]?.content?.parts || [];
+        for (const p of parts) {
+          const inline = p.inlineData || p.inline_data;
+          if (inline?.data) {
+            console.log("Gemini image: success");
+            return `data:${inline.mimeType || "image/png"};base64,${inline.data}`;
+          }
+        }
+        console.error("Gemini image: no image part. Response:", JSON.stringify(data).slice(0, 500));
+      } else {
+        console.error("Gemini image HTTP error:", resp.status, (await resp.text()).slice(0, 400));
+      }
+    } catch (e) {
+      console.error("Gemini image exception:", e);
+    }
   }
 
-  // Try Imagen 3 first (stable image generation model)
+  // Fallback: Pollinations.ai - totally free, no API key needed
   try {
-    const imagenResp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${GEMINI_API_KEY}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instances: [{ prompt: `Modern 16:9 presentation visual, clean professional illustration, no text, vivid but tasteful, high quality: ${prompt}` }],
-          parameters: { sampleCount: 1, aspectRatio: "16:9", safetyFilterLevel: "block_few" },
-        }),
-      },
-    );
-    if (imagenResp.ok) {
-      const data = await imagenResp.json();
-      const prediction = data.predictions?.[0];
-      if (prediction?.bytesBase64Encoded) {
-        const mime = prediction.mimeType || "image/png";
-        console.log("Imagen 3: success");
-        return `data:${mime};base64,${prediction.bytesBase64Encoded}`;
-      }
-      console.error("Imagen 3: no image in response", JSON.stringify(data).slice(0, 300));
-    } else {
-      const errText = await imagenResp.text();
-      console.error("Imagen 3 error:", imagenResp.status, errText.slice(0, 400));
-    }
+    const encoded = encodeURIComponent(`modern professional presentation illustration no text 16:9 ${prompt}`);
+    const seed = Math.floor(Math.random() * 9999);
+    const url = `https://image.pollinations.ai/prompt/${encoded}?width=1024&height=576&seed=${seed}&nologo=true&model=flux`;
+    console.log("Pollinations fallback URL generated");
+    return url;
   } catch (e) {
-    console.error("Imagen 3 exception:", e);
-  }
-
-  // Fallback: gemini-2.0-flash-preview-image-generation
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [{ text: `Modern 16:9 presentation visual, clean professional illustration, no text, vivid but tasteful, high quality: ${prompt}` }],
-          }],
-          generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
-        }),
-      },
-    );
-    if (!resp.ok) {
-      const errText = await resp.text();
-      console.error("Gemini flash image error:", resp.status, errText.slice(0, 400));
-      return null;
-    }
-    const data = await resp.json();
-    const parts = data.candidates?.[0]?.content?.parts || [];
-    for (const p of parts) {
-      const inline = p.inlineData || p.inline_data;
-      if (inline?.data) {
-        const mime = inline.mimeType || inline.mime_type || "image/png";
-        console.log("Gemini flash image: success");
-        return `data:${mime};base64,${inline.data}`;
-      }
-    }
-    console.error("Gemini flash image: no image part", JSON.stringify(data).slice(0, 300));
-    return null;
-  } catch (e) {
-    console.error("Gemini flash image exception:", e);
+    console.error("Pollinations exception:", e);
     return null;
   }
 }
