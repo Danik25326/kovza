@@ -90,15 +90,16 @@ function ObjectView({ obj, animated, visible, selected, onSelect, editable }: { 
       <img
         src={i.src}
         alt=""
-        crossOrigin="anonymous"
         style={{ width: "100%", height: "100%", objectFit: i.fit || "cover", borderRadius: 8, display: "block" }}
         draggable={false}
         onError={(e) => {
           const el = e.currentTarget;
           if (!el.dataset.retried) {
             el.dataset.retried = "1";
-            // Small delay then retry same URL (Pollinations sometimes needs a second try)
-            setTimeout(() => { el.src = el.src.includes("?") ? el.src + "&r=1" : el.src + "?r=1"; }, 2000);
+            setTimeout(() => {
+              const sep = el.src.includes("?") ? "&" : "?";
+              el.src = el.src + sep + "r=" + Date.now();
+            }, 3000);
           }
         }}
       />
