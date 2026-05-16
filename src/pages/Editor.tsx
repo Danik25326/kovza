@@ -72,7 +72,6 @@ export default function Editor() {
           const imageSide: "left" | "right" = i % 2 === 0 ? "right" : "left";
           // Preload image before adding to slide — avoids broken image icon
           const img = new window.Image();
-          img.crossOrigin = "anonymous";
           img.onload = () => {
             const imageObj = {
               id: `img-${sl.id.slice(0, 6)}`,
@@ -91,7 +90,6 @@ export default function Editor() {
           img.onerror = () => {
             // Retry once with a different seed on error
             const img2 = new window.Image();
-            img2.crossOrigin = "anonymous";
             const retryUrl = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed + 1000}&nologo=true&model=flux`;
             img2.onload = () => {
               const imageObj = {
