@@ -245,7 +245,7 @@ async function generateSlideImage(prompt: string): Promise<string | null> {
   if (!GEMINI_API_KEY || !prompt) return null;
   try {
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -254,7 +254,7 @@ async function generateSlideImage(prompt: string): Promise<string | null> {
             role: "user",
             parts: [{ text: `Modern 16:9 presentation visual, clean professional illustration, no text, vivid but tasteful, high quality: ${prompt}` }],
           }],
-          generationConfig: { responseModalities: ["IMAGE"] },
+          generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
         }),
       },
     );
