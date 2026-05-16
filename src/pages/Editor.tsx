@@ -54,7 +54,31 @@ export default function Editor() {
       const canEdit = isOwner || p.public_access === "edit";
       setReadOnly(!canEdit);
       const { data: s } = await supabase.from("slides").select("*").eq("presentation_id", id).order("position");
-      setSlides((s || []).map((sl: any) => ({ ...sl, objects: ensureIds(sl.objects) })));
+      const loadedSlides = (s || []).map((sl: any) => ({ ...sl, objects: ensureIds(sl.objects) }));
+      setSlides(loadedSlides);
+      // Add Pollinations images client-side for slides that have no image object
+      loadedSlides.forEach((sl: any, i: number) => {
+        const hasImage = (sl.objects || []).some((o: any) => o.type === "image");
+        if (!hasImage && sl.notes) {
+          const prompt = encodeURIComponent(`modern professional presentation illustration no text 16:9 ${sl.notes.slice(0, 200)}`);
+          const seed = i * 137 + 42;
+          const imgUrl = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed}&nologo=true&model=flux`;
+          const imageSide: "left" | "right" = i % 2 === 0 ? "right" : "left";
+          const imageObj = {
+            id: `img-${sl.id.slice(0, 6)}`,
+            type: "image" as const,
+            src: imgUrl,
+            x: imageSide === "right" ? 1080 : 120,
+            y: 150,
+            width: 720,
+            height: 720,
+            fit: "cover" as const,
+            rotation: imageSide === "right" ? -2 : 2,
+            animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+          };
+          setSlides((prev) => prev.map((ps) => ps.id === sl.id ? { ...ps, objects: [imageObj, ...ps.objects] } : ps));
+        }
+      });
     })();
   }, [id]);
 
