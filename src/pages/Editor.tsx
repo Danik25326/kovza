@@ -60,7 +60,6 @@ export default function Editor() {
       loadedSlides.forEach((sl: any, i: number) => {
         const hasImage = (sl.objects || []).some((o: any) => o.type === "image");
         if (!hasImage) {
-          // Build prompt from notes or from text objects on the slide
           const textContents = (sl.objects || [])
             .filter((o: any) => o.type === "text" && o.content)
             .map((o: any) => o.content)
@@ -69,21 +68,49 @@ export default function Editor() {
           const promptText = sl.notes?.trim() || textContents || `professional presentation slide ${i + 1}`;
           const prompt = encodeURIComponent(`modern professional presentation illustration no text 16:9 ${promptText}`);
           const seed = i * 137 + 42;
-          const imgUrl = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed}&nologo=true&model=flux`;
+          const imgUrl = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed}&nologo=true&model=flux&enhance=true`;
           const imageSide: "left" | "right" = i % 2 === 0 ? "right" : "left";
-          const imageObj = {
-            id: `img-${sl.id.slice(0, 6)}`,
-            type: "image" as const,
-            src: imgUrl,
-            x: imageSide === "right" ? 1080 : 120,
-            y: 150,
-            width: 720,
-            height: 720,
-            fit: "cover" as const,
-            rotation: imageSide === "right" ? -2 : 2,
-            animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+          // Preload image before adding to slide — avoids broken image icon
+          const img = new window.Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            const imageObj = {
+              id: `img-${sl.id.slice(0, 6)}`,
+              type: "image" as const,
+              src: imgUrl,
+              x: imageSide === "right" ? 1080 : 120,
+              y: 150,
+              width: 720,
+              height: 720,
+              fit: "cover" as const,
+              rotation: imageSide === "right" ? -2 : 2,
+              animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+            };
+            setSlides((prev) => prev.map((ps) => ps.id === sl.id ? { ...ps, objects: (ps.objects || []).some((o: any) => o.type === "image") ? ps.objects : [imageObj, ...ps.objects] } : ps));
           };
-          setSlides((prev) => prev.map((ps) => ps.id === sl.id ? { ...ps, objects: [imageObj, ...ps.objects] } : ps));
+          img.onerror = () => {
+            // Retry once with a different seed on error
+            const img2 = new window.Image();
+            img2.crossOrigin = "anonymous";
+            const retryUrl = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed + 1000}&nologo=true&model=flux`;
+            img2.onload = () => {
+              const imageObj = {
+                id: `img-${sl.id.slice(0, 6)}`,
+                type: "image" as const,
+                src: retryUrl,
+                x: imageSide === "right" ? 1080 : 120,
+                y: 150,
+                width: 720,
+                height: 720,
+                fit: "cover" as const,
+                rotation: imageSide === "right" ? -2 : 2,
+                animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+              };
+              setSlides((prev) => prev.map((ps) => ps.id === sl.id ? { ...ps, objects: (ps.objects || []).some((o: any) => o.type === "image") ? ps.objects : [imageObj, ...ps.objects] } : ps));
+            };
+            img2.src = retryUrl;
+          };
+          img.src = imgUrl;
         }
       });
     })();
