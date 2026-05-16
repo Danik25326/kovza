@@ -62,9 +62,12 @@ export default function Editor() {
         !(sl.objects || []).some((o: any) => o.type === "image")
       );
 
-      const fetchImageAsBlob = async (url: string): Promise<string | null> => {
+      const fetchImageAsBlob = async (url: string, timeoutMs = 20000): Promise<string | null> => {
         try {
-          const resp = await fetch(url, { mode: "cors" });
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          const resp = await fetch(url, { mode: "cors", signal: controller.signal });
+          clearTimeout(timer);
           if (!resp.ok) return null;
           const contentType = resp.headers.get("content-type") || "";
           // Pollinations sometimes returns HTML error pages with status 200
@@ -105,22 +108,21 @@ export default function Editor() {
               return { ...ps, objects: [makeObj(src), ...ps.objects] };
             }));
 
-          // Primary attempt
-          const url1 = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed}&nologo=true&model=flux`;
-          let blobUrl = await fetchImageAsBlob(url1);
+          // Primary attempt — turbo is much faster than flux (~3s vs ~60s)
+          const url1 = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed}&nologo=true&model=turbo`;
+          let blobUrl = await fetchImageAsBlob(url1, 25000);
 
-          // Fallback with different seed and no model param
+          // Fallback: flux model with longer timeout
           if (!blobUrl) {
-            await new Promise((r) => setTimeout(r, 3000));
-            const url2 = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed + 777}&nologo=true`;
-            blobUrl = await fetchImageAsBlob(url2);
+            const url2 = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed + 777}&nologo=true&model=flux`;
+            blobUrl = await fetchImageAsBlob(url2, 30000);
           }
 
           if (blobUrl) addObj(blobUrl);
 
-          // Wait between slides to respect rate limits (skip wait after last slide)
+          // Short pause between slides to avoid rate-limiting
           if (i < slidesNeedingImages.length - 1) {
-            await new Promise((r) => setTimeout(r, 4000));
+            await new Promise((r) => setTimeout(r, 1000));
           }
         }
       };
