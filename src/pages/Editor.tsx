@@ -59,8 +59,15 @@ export default function Editor() {
       // Add Pollinations images client-side for slides that have no image object
       loadedSlides.forEach((sl: any, i: number) => {
         const hasImage = (sl.objects || []).some((o: any) => o.type === "image");
-        if (!hasImage && sl.notes) {
-          const prompt = encodeURIComponent(`modern professional presentation illustration no text 16:9 ${sl.notes.slice(0, 200)}`);
+        if (!hasImage) {
+          // Build prompt from notes or from text objects on the slide
+          const textContents = (sl.objects || [])
+            .filter((o: any) => o.type === "text" && o.content)
+            .map((o: any) => o.content)
+            .join(" ")
+            .slice(0, 200);
+          const promptText = sl.notes?.trim() || textContents || `professional presentation slide ${i + 1}`;
+          const prompt = encodeURIComponent(`modern professional presentation illustration no text 16:9 ${promptText}`);
           const seed = i * 137 + 42;
           const imgUrl = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=576&seed=${seed}&nologo=true&model=flux`;
           const imageSide: "left" | "right" = i % 2 === 0 ? "right" : "left";
