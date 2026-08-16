@@ -129,7 +129,7 @@ export function SlideRenderer({ slide, scale = 1, animated = false, progressive 
     if (!progressive) return null;
     return new Set(
       [...(slide.objects || [])]
-        .filter((obj) => obj.animation)
+        .filter((obj) => obj.animation && obj.type !== "image")
         .sort((a, b) => (a.animation?.order ?? 0) - (b.animation?.order ?? 0))
         .slice(0, Math.max(0, animationStep + 1))
         .map((obj) => obj.id)
@@ -153,7 +153,7 @@ export function SlideRenderer({ slide, scale = 1, animated = false, progressive 
           key={obj.id}
           obj={obj}
           animated={animated}
-          visible={!progressive || !obj.animation || revealedIds?.has(obj.id) === true}
+          visible={!progressive || !obj.animation || obj.type === "image" || revealedIds?.has(obj.id) === true}
           selected={selectedId === obj.id}
           onSelect={() => onSelectObject?.(obj.id)}
           editable={editable}

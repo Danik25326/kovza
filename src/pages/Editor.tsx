@@ -10,7 +10,7 @@ import { SlideRenderer } from "@/components/editor/SlideRenderer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2, Upload } from "lucide-react";
+import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2, Upload, FileDown } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,6 +18,8 @@ import { Label } from "@/components/ui/label";
 import { newText, newShape, newImage, ensureIds, createBlankSlide } from "@/lib/slideHelpers";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { nanoid } from "nanoid";
+import { pollinationsUrl, hashSeed } from "@/lib/slideImage";
+import { exportSlidesToPdf } from "@/lib/exportPdf";
 
 export default function Editor() {
   const { id } = useParams<{ id: string }>();
@@ -35,6 +37,7 @@ export default function Editor() {
   const [previewKey, setPreviewKey] = useState(0);
   const [previewing, setPreviewing] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const clipboardRef = useRef<SlideObject | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -56,84 +59,31 @@ export default function Editor() {
       const { data: s } = await supabase.from("slides").select("*").eq("presentation_id", id).order("position");
       const loadedSlides = (s || []).map((sl: any) => ({ ...sl, objects: ensureIds(sl.objects) }));
       setSlides(loadedSlides);
-      // Load images for all slides in parallel via Unsplash (instant, no API key needed).
-      // Unsplash source API returns a relevant photo by search query — no rate limiting issues.
-      const slidesNeedingImages = loadedSlides.filter((sl: any) =>
-        !(sl.objects || []).some((o: any) => o.type === "image")
-      );
-
-      const loadUnsplashImage = (sl: any, originalIdx: number) => {
-        const textContents = (sl.objects || [])
-          .filter((o: any) => o.type === "text" && o.content)
-          .map((o: any) => o.content)
-          .join(" ")
-          .slice(0, 120);
-        // Use notes (imagePrompt from AI) first, then slide text
-        const rawPrompt = sl.notes?.trim() || textContents || `professional business slide ${originalIdx + 1}`;
-        // Extract key words for Unsplash search (strip Ukrainian/non-latin if present, keep English)
-        const keywords = rawPrompt
-          .replace(/[\u0080-\uFFFF]+/g, " ")  // remove non-ASCII (Cyrillic etc)
-          .replace(/[^a-zA-Z0-9 ]/g, " ")
-          .split(/\s+/)
-          .filter((w: string) => w.length > 3)
-          .slice(0, 4)
-          .join(",") || "business presentation professional";
-
-        const imageSide: "left" | "right" = originalIdx % 2 === 0 ? "right" : "left";
-        const makeObj = (src: string) => ({
-          id: `img-${sl.id.slice(0, 6)}`,
-          type: "image" as const, src,
-          x: imageSide === "right" ? 1080 : 120, y: 150,
-          width: 720, height: 720, fit: "cover" as const,
-          rotation: imageSide === "right" ? -2 : 2,
-          animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+      // Слайди без картинки отримують релевантну картинку по змісту (Pollinations) — і вона
+      // ЗБЕРІГАЄТЬСЯ в базу, тому видна і в режимі показу, і в іншого користувача.
+      const isOwnerEditable = !!(user && p.owner_id === user.id) || p.public_access === "edit";
+      if (isOwnerEditable) {
+        loadedSlides.forEach((sl: any, originalIdx: number) => {
+          if ((sl.objects || []).some((o: any) => o.type === "image")) return;
+          const texts = (sl.objects || [])
+            .filter((o: any) => o.type === "text" && o.content)
+            .map((o: any) => o.content).join(" ").slice(0, 160);
+          const promptSource = [sl.notes?.trim(), texts, p.title].filter(Boolean).join(" — ");
+          const src = pollinationsUrl(promptSource, hashSeed(`${sl.id}`));
+          const side: "left" | "right" = originalIdx % 2 === 0 ? "right" : "left";
+          const imgObj = {
+            id: nanoid(8),
+            type: "image" as const, src,
+            x: side === "right" ? 1080 : 120, y: 150,
+            width: 720, height: 720, fit: "cover" as const,
+            rotation: side === "right" ? -2 : 2,
+            animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+          };
+          const nextObjects = [imgObj, ...(sl.objects || [])];
+          setSlides((prev) => prev.map((ps) => (ps.id === sl.id && !(ps.objects || []).some((o: any) => o.type === "image") ? { ...ps, objects: nextObjects as any } : ps)));
+          supabase.from("slides").update({ objects: nextObjects as any }).eq("id", sl.id).then(() => {});
         });
-        const addObj = (src: string) =>
-          setSlides((prev) => prev.map((ps) => {
-            if (ps.id !== sl.id) return ps;
-            if ((ps.objects || []).some((o: any) => o.type === "image")) return ps;
-            return { ...ps, objects: [makeObj(src), ...ps.objects] };
-          }));
-
-        // Unsplash source — returns a random relevant photo instantly, no API key
-        const unsplashUrl = `https://source.unsplash.com/1024x576/?${encodeURIComponent(keywords)}&sig=${originalIdx}`;
-        const img = new window.Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => {
-          // Convert to blob URL to avoid CORS issues with canvas later
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = img.naturalWidth || 1024;
-            canvas.height = img.naturalHeight || 576;
-            const ctx = canvas.getContext("2d");
-            if (ctx) {
-              ctx.drawImage(img, 0, 0);
-              canvas.toBlob((blob) => {
-                if (blob) addObj(URL.createObjectURL(blob));
-                else addObj(unsplashUrl); // fallback: use URL directly
-              }, "image/jpeg", 0.92);
-            } else {
-              addObj(unsplashUrl);
-            }
-          } catch {
-            addObj(unsplashUrl);
-          }
-        };
-        img.onerror = () => {
-          // Fallback: Picsum Photos (beautiful random photos, also instant)
-          const picsumUrl = `https://picsum.photos/seed/${originalIdx + 100}/1024/576`;
-          const img2 = new window.Image();
-          img2.onload = () => addObj(picsumUrl);
-          img2.src = picsumUrl;
-        };
-        img.src = unsplashUrl;
-      };
-
-      // Fire all requests in parallel — Unsplash handles concurrent requests fine
-      slidesNeedingImages.forEach((sl: any) => {
-        const originalIdx = loadedSlides.indexOf(sl);
-        loadUnsplashImage(sl, originalIdx);
-      });
+      }
     })();
   }, [id]);
 
@@ -232,6 +182,20 @@ export default function Editor() {
     window.setTimeout(() => setPreviewing(false), 4500);
   }
 
+  async function exportPdf() {
+    if (!slides.length) return;
+    setExporting(true);
+    toast.loading("Готую PDF…", { id: "pdf" });
+    try {
+      await exportSlidesToPdf(slides, presentation?.title || "Kovza-презентація");
+      toast.success("PDF завантажено", { id: "pdf" });
+    } catch (e) {
+      toast.error("Не вдалося створити PDF", { id: "pdf" });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function addSlide() {
     if (!presentation) return;
     const blank = createBlankSlide(presentation.id, slides.length);
@@ -280,6 +244,7 @@ export default function Editor() {
     "escape": () => setSelectedObjId(null),
     "f5": (e) => { e.preventDefault(); navigate(`/present/${id}${shareToken ? `?share=${shareToken}` : ""}`); },
     "mod+s": (e) => { e.preventDefault(); currentSlide && queueSave(currentSlide); toast.success("Збережено"); },
+    "mod+p": (e) => { e.preventDefault(); exportPdf(); },
     "arrowright": () => !selectedObjId && setCurrentIdx((i) => Math.min(i + 1, slides.length - 1)),
     "arrowleft": () => !selectedObjId && setCurrentIdx((i) => Math.max(i - 1, 0)),
   });
@@ -297,6 +262,9 @@ export default function Editor() {
         <Input value={presentation.title} onChange={(e) => updateTitle(e.target.value)} className="max-w-xs font-semibold" />
         {readOnly && <span className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-900">Лише перегляд</span>}
         <div className="flex-1" />
+        <Button variant="outline" onClick={exportPdf} disabled={exporting}>
+          {exporting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileDown className="w-4 h-4 mr-2" />}PDF
+        </Button>
         <Button variant="outline" onClick={() => setShareOpen(true)}><Share2 className="w-4 h-4 mr-2" />Поділитись</Button>
         <Button onClick={() => navigate(`/present/${id}`)} className="bg-gradient-to-r from-primary to-primary/80"><Play className="w-4 h-4 mr-2" />Презентація</Button>
       </div>

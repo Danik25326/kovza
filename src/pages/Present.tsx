@@ -33,7 +33,8 @@ export default function Present() {
   }, []);
 
   const slide = slides[idx];
-  const animatedCount = useMemo(() => (slide?.objects || []).filter((o) => o.animation).length, [slide]);
+  // Картинки показуються одразу — по кліку розкриваються лише текстові/графічні об'єкти.
+  const animatedCount = useMemo(() => (slide?.objects || []).filter((o) => o.animation && o.type !== "image").length, [slide]);
 
   useEffect(() => { setStep(0); }, [idx]);
 
