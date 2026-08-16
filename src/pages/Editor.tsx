@@ -10,7 +10,7 @@ import { SlideRenderer } from "@/components/editor/SlideRenderer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2, Upload } from "lucide-react";
+import { ArrowLeft, Play, Share2, Type, Square, Circle, Image as ImgIcon, Sparkles, Settings, Star, Triangle, Loader2, Upload, FileDown } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,6 +18,8 @@ import { Label } from "@/components/ui/label";
 import { newText, newShape, newImage, ensureIds, createBlankSlide } from "@/lib/slideHelpers";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { nanoid } from "nanoid";
+import { pollinationsUrl, hashSeed } from "@/lib/slideImage";
+import { exportSlidesToPdf } from "@/lib/exportPdf";
 
 export default function Editor() {
   const { id } = useParams<{ id: string }>();
@@ -35,6 +37,7 @@ export default function Editor() {
   const [previewKey, setPreviewKey] = useState(0);
   const [previewing, setPreviewing] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const clipboardRef = useRef<SlideObject | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -179,6 +182,20 @@ export default function Editor() {
     window.setTimeout(() => setPreviewing(false), 4500);
   }
 
+  async function exportPdf() {
+    if (!slides.length) return;
+    setExporting(true);
+    toast.loading("Готую PDF…", { id: "pdf" });
+    try {
+      await exportSlidesToPdf(slides, presentation?.title || "Kovza-презентація");
+      toast.success("PDF завантажено", { id: "pdf" });
+    } catch (e) {
+      toast.error("Не вдалося створити PDF", { id: "pdf" });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function addSlide() {
     if (!presentation) return;
     const blank = createBlankSlide(presentation.id, slides.length);
@@ -227,6 +244,7 @@ export default function Editor() {
     "escape": () => setSelectedObjId(null),
     "f5": (e) => { e.preventDefault(); navigate(`/present/${id}${shareToken ? `?share=${shareToken}` : ""}`); },
     "mod+s": (e) => { e.preventDefault(); currentSlide && queueSave(currentSlide); toast.success("Збережено"); },
+    "mod+p": (e) => { e.preventDefault(); exportPdf(); },
     "arrowright": () => !selectedObjId && setCurrentIdx((i) => Math.min(i + 1, slides.length - 1)),
     "arrowleft": () => !selectedObjId && setCurrentIdx((i) => Math.max(i - 1, 0)),
   });
@@ -244,6 +262,9 @@ export default function Editor() {
         <Input value={presentation.title} onChange={(e) => updateTitle(e.target.value)} className="max-w-xs font-semibold" />
         {readOnly && <span className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-900">Лише перегляд</span>}
         <div className="flex-1" />
+        <Button variant="outline" onClick={exportPdf} disabled={exporting}>
+          {exporting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileDown className="w-4 h-4 mr-2" />}PDF
+        </Button>
         <Button variant="outline" onClick={() => setShareOpen(true)}><Share2 className="w-4 h-4 mr-2" />Поділитись</Button>
         <Button onClick={() => navigate(`/present/${id}`)} className="bg-gradient-to-r from-primary to-primary/80"><Play className="w-4 h-4 mr-2" />Презентація</Button>
       </div>
