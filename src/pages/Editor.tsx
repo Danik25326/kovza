@@ -56,84 +56,31 @@ export default function Editor() {
       const { data: s } = await supabase.from("slides").select("*").eq("presentation_id", id).order("position");
       const loadedSlides = (s || []).map((sl: any) => ({ ...sl, objects: ensureIds(sl.objects) }));
       setSlides(loadedSlides);
-      // Load images for all slides in parallel via Unsplash (instant, no API key needed).
-      // Unsplash source API returns a relevant photo by search query — no rate limiting issues.
-      const slidesNeedingImages = loadedSlides.filter((sl: any) =>
-        !(sl.objects || []).some((o: any) => o.type === "image")
-      );
-
-      const loadUnsplashImage = (sl: any, originalIdx: number) => {
-        const textContents = (sl.objects || [])
-          .filter((o: any) => o.type === "text" && o.content)
-          .map((o: any) => o.content)
-          .join(" ")
-          .slice(0, 120);
-        // Use notes (imagePrompt from AI) first, then slide text
-        const rawPrompt = sl.notes?.trim() || textContents || `professional business slide ${originalIdx + 1}`;
-        // Extract key words for Unsplash search (strip Ukrainian/non-latin if present, keep English)
-        const keywords = rawPrompt
-          .replace(/[\u0080-\uFFFF]+/g, " ")  // remove non-ASCII (Cyrillic etc)
-          .replace(/[^a-zA-Z0-9 ]/g, " ")
-          .split(/\s+/)
-          .filter((w: string) => w.length > 3)
-          .slice(0, 4)
-          .join(",") || "business presentation professional";
-
-        const imageSide: "left" | "right" = originalIdx % 2 === 0 ? "right" : "left";
-        const makeObj = (src: string) => ({
-          id: `img-${sl.id.slice(0, 6)}`,
-          type: "image" as const, src,
-          x: imageSide === "right" ? 1080 : 120, y: 150,
-          width: 720, height: 720, fit: "cover" as const,
-          rotation: imageSide === "right" ? -2 : 2,
-          animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+      // Слайди без картинки отримують релевантну картинку по змісту (Pollinations) — і вона
+      // ЗБЕРІГАЄТЬСЯ в базу, тому видна і в режимі показу, і в іншого користувача.
+      const isOwnerEditable = !!(user && p.owner_id === user.id) || p.public_access === "edit";
+      if (isOwnerEditable) {
+        loadedSlides.forEach((sl: any, originalIdx: number) => {
+          if ((sl.objects || []).some((o: any) => o.type === "image")) return;
+          const texts = (sl.objects || [])
+            .filter((o: any) => o.type === "text" && o.content)
+            .map((o: any) => o.content).join(" ").slice(0, 160);
+          const promptSource = [sl.notes?.trim(), texts, p.title].filter(Boolean).join(" — ");
+          const src = pollinationsUrl(promptSource, hashSeed(`${sl.id}`));
+          const side: "left" | "right" = originalIdx % 2 === 0 ? "right" : "left";
+          const imgObj = {
+            id: nanoid(8),
+            type: "image" as const, src,
+            x: side === "right" ? 1080 : 120, y: 150,
+            width: 720, height: 720, fit: "cover" as const,
+            rotation: side === "right" ? -2 : 2,
+            animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
+          };
+          const nextObjects = [imgObj, ...(sl.objects || [])];
+          setSlides((prev) => prev.map((ps) => (ps.id === sl.id && !(ps.objects || []).some((o: any) => o.type === "image") ? { ...ps, objects: nextObjects as any } : ps)));
+          supabase.from("slides").update({ objects: nextObjects as any }).eq("id", sl.id).then(() => {});
         });
-        const addObj = (src: string) =>
-          setSlides((prev) => prev.map((ps) => {
-            if (ps.id !== sl.id) return ps;
-            if ((ps.objects || []).some((o: any) => o.type === "image")) return ps;
-            return { ...ps, objects: [makeObj(src), ...ps.objects] };
-          }));
-
-        // Unsplash source — returns a random relevant photo instantly, no API key
-        const unsplashUrl = `https://source.unsplash.com/1024x576/?${encodeURIComponent(keywords)}&sig=${originalIdx}`;
-        const img = new window.Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => {
-          // Convert to blob URL to avoid CORS issues with canvas later
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = img.naturalWidth || 1024;
-            canvas.height = img.naturalHeight || 576;
-            const ctx = canvas.getContext("2d");
-            if (ctx) {
-              ctx.drawImage(img, 0, 0);
-              canvas.toBlob((blob) => {
-                if (blob) addObj(URL.createObjectURL(blob));
-                else addObj(unsplashUrl); // fallback: use URL directly
-              }, "image/jpeg", 0.92);
-            } else {
-              addObj(unsplashUrl);
-            }
-          } catch {
-            addObj(unsplashUrl);
-          }
-        };
-        img.onerror = () => {
-          // Fallback: Picsum Photos (beautiful random photos, also instant)
-          const picsumUrl = `https://picsum.photos/seed/${originalIdx + 100}/1024/576`;
-          const img2 = new window.Image();
-          img2.onload = () => addObj(picsumUrl);
-          img2.src = picsumUrl;
-        };
-        img.src = unsplashUrl;
-      };
-
-      // Fire all requests in parallel — Unsplash handles concurrent requests fine
-      slidesNeedingImages.forEach((sl: any) => {
-        const originalIdx = loadedSlides.indexOf(sl);
-        loadUnsplashImage(sl, originalIdx);
-      });
+      }
     })();
   }, [id]);
 
