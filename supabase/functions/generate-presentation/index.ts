@@ -153,7 +153,9 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
 
   const rawSlides = (Array.isArray(deck?.slides) ? deck.slides : []).slice(0, slideCount);
   const slides = rawSlides.map((slide: any, i: number) => {
-    const generatedImage = null; // Images are generated client-side via Pollinations
+    // Релевантна картинка до змісту слайда — детермінований URL Pollinations (безкоштовно, без ключа).
+    const promptSource = [slide.imagePrompt, slide.headline, slide.body, title].filter(Boolean).join(" — ");
+    const generatedImage = slideImageUrl(promptSource, `${title}-${i}`);
     const imageSide: "left" | "right" = slide.imageSide === "left" ? "left" : (slide.imageSide === "right" ? "right" : (i % 2 === 0 ? "right" : "left"));
     const sourceObjects = Array.isArray(slide.objects) && slide.objects.length ? slide.objects : buildObjectsFromSlide(deck, slide, i, imageSide);
     let normalizedObjects = sourceObjects
@@ -351,6 +353,15 @@ function createImageObject(src: string, imageSide: "left" | "right") {
     rotation: rightSide ? -2 : 2,
     animation: { type: "zoomIn", category: "entrance", delay: 0, duration: 700, order: 0, trigger: "click" },
   };
+}
+
+function slideImageUrl(promptSource: string, seedSource: string): string {
+  const clean = String(promptSource || "abstract business concept").replace(/\s+/g, " ").trim().slice(0, 240);
+  const full = `Modern professional 16:9 presentation illustration, cinematic lighting, clean composition, no text, no letters, no watermark. Subject: ${clean}`;
+  let h = 2166136261;
+  for (let i = 0; i < seedSource.length; i++) { h ^= seedSource.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const seed = Math.abs(h) % 1000000;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=1280&height=1280&nologo=true&model=flux&seed=${seed}`;
 }
 
 serve(async (req) => {
