@@ -6,6 +6,7 @@ import { SlideRenderer } from "@/components/editor/SlideRenderer";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, ChevronRight, X, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
+import { preloadImages } from "@/lib/slideImage";
 
 export default function Present() {
   const { id } = useParams<{ id: string }>();
@@ -14,6 +15,7 @@ export default function Present() {
   const [idx, setIdx] = useState(0);
   const [step, setStep] = useState(0);
   const [scale, setScale] = useState(1);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -33,6 +35,25 @@ export default function Present() {
   }, []);
 
   const slide = slides[idx];
+
+  const imagesOf = useCallback((s?: Slide) => (s?.objects || [])
+    .filter((o) => o.type === "image")
+    .map((o: any) => o.src)
+    .filter((src: string) => !!src && !src.startsWith("data:")), []);
+
+  // Чекаємо, поки картинки поточного слайда завантажаться, і прогріваємо наступні.
+  useEffect(() => {
+    if (!slide) return;
+    let cancelled = false;
+    setReady(false);
+    preloadImages(imagesOf(slide)).then(() => {
+      if (!cancelled) setReady(true);
+      const rest = slides.slice(idx + 1, idx + 4).flatMap((s) => imagesOf(s));
+      if (rest.length) preloadImages(rest);
+    });
+    return () => { cancelled = true; };
+  }, [slide, idx, slides, imagesOf]);
+
   // Картинки показуються одразу — по кліку розкриваються лише текстові/графічні об'єкти.
   const animatedCount = useMemo(() => (slide?.objects || []).filter((o) => o.animation && o.type !== "image").length, [slide]);
 
@@ -67,6 +88,11 @@ export default function Present() {
     >
       {!slide && (
         <div className="text-white/70 flex items-center gap-2"><Loader2 className="w-5 h-5 animate-spin" />Завантаження…</div>
+      )}
+      {slide && !ready && (
+        <div className="absolute inset-0 z-20 bg-black flex items-center justify-center text-white/80 gap-2">
+          <Loader2 className="w-5 h-5 animate-spin" />Готую слайди…
+        </div>
       )}
       <AnimatePresence mode="wait">
         {slide && (
