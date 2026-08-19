@@ -357,11 +357,11 @@ function createImageObject(src: string, imageSide: "left" | "right") {
 
 function slideImageUrl(promptSource: string, seedSource: string): string {
   const clean = String(promptSource || "abstract business concept").replace(/\s+/g, " ").trim().slice(0, 240);
-  const full = `Modern professional 16:9 presentation illustration, cinematic lighting, clean composition, no text, no letters, no watermark. Subject: ${clean}`;
+  const full = `Modern professional presentation illustration, clean composition, no text: ${clean}`;
   let h = 2166136261;
   for (let i = 0; i < seedSource.length; i++) { h ^= seedSource.charCodeAt(i); h = Math.imul(h, 16777619); }
   const seed = Math.abs(h) % 1000000;
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=1280&height=1280&nologo=true&model=flux&seed=${seed}`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=768&height=768&nologo=true&model=turbo&seed=${seed}`;
 }
 
 serve(async (req) => {
