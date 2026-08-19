@@ -454,7 +454,7 @@ async function generateDeckWithGroq(userPrompt: string): Promise<any> {
     method: "POST",
     headers: { Authorization: `Bearer ${GROQ_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: "llama-3.1-8b-instant",
+      model: "openai/gpt-oss-120b",
       temperature: 0.5,
       max_tokens: 6000,
       response_format: { type: "json_object" },
@@ -513,7 +513,7 @@ serve(async (req) => {
       if (!Deno.env.get("GROQ_API_KEY")) throw geminiError || new Error("Немає доступного AI");
       try {
         deck = await generateDeckWithGroq(userPrompt);
-        usedModel = "groq/llama-3.1-8b-instant";
+        usedModel = "openai/gpt-oss-120b";
       } catch (e) {
         const msg = (e as Error).message || "";
         if (msg.includes("429")) {
