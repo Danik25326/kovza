@@ -364,6 +364,118 @@ function slideImageUrl(promptSource: string, seedSource: string): string {
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=768&height=768&nologo=true&model=turbo&seed=${seed}`;
 }
 
+function repairJson(content: string, finishReason: string, source: string): any {
+  try {
+    return JSON.parse(content);
+  } catch {
+    let s = content.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+    const start = s.indexOf("{");
+    if (start === -1) throw new Error(`Не вдалось розпарсити JSON від ${source}`);
+    s = s.slice(start);
+    let repaired = s.replace(/,\s*([}\]])/g, "$1");
+    let inStr = false, esc = false, depthC = 0, depthS = 0, lastSafe = -1;
+    for (let i = 0; i < repaired.length; i++) {
+      const ch = repaired[i];
+      if (esc) { esc = false; continue; }
+      if (ch === "\\") { esc = true; continue; }
+      if (ch === '"') { inStr = !inStr; continue; }
+      if (inStr) continue;
+      if (ch === "{") depthC++;
+      else if (ch === "}") depthC--;
+      else if (ch === "[") depthS++;
+      else if (ch === "]") depthS--;
+      if (depthC >= 0 && depthS >= 0) lastSafe = i;
+    }
+    if (inStr) repaired = repaired.slice(0, lastSafe + 1);
+    let c2 = 0, s2 = 0; inStr = false; esc = false;
+    for (const ch of repaired) {
+      if (esc) { esc = false; continue; }
+      if (ch === "\\") { esc = true; continue; }
+      if (ch === '"') { inStr = !inStr; continue; }
+      if (inStr) continue;
+      if (ch === "{") c2++;
+      else if (ch === "}") c2--;
+      else if (ch === "[") s2++;
+      else if (ch === "]") s2--;
+    }
+    repaired = repaired.replace(/,\s*"[^"]*"?\s*:?\s*[^,}\]]*$/, "");
+    repaired = repaired.replace(/,\s*([}\]])/g, "$1");
+    let tail = "";
+    while (s2-- > 0) tail += "]";
+    while (c2-- > 0) tail += "}";
+    try {
+      const deck = JSON.parse(repaired + tail);
+      console.warn(`Repaired truncated JSON from ${source}. finishReason:`, finishReason);
+      return deck;
+    } catch (e) {
+      throw new Error(`Не вдалось розпарсити JSON від ${source} (finishReason=${finishReason}): ${(e as Error).message}`);
+    }
+  }
+}
+
+/** Gemini 2.5 Flash — основний генератор тексту. */
+async function generateDeckWithGemini(userPrompt: string): Promise<any> {
+  const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
+  if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY не налаштовано");
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.45,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+    },
+  );
+  if (!response.ok) {
+    const errText = await response.text();
+    console.error("Gemini error:", response.status, errText.slice(0, 300));
+    throw new Error(`GEMINI_${response.status}`);
+  }
+  const data = await response.json();
+  const candidate = data.candidates?.[0];
+  const content = candidate?.content?.parts?.map((p: any) => p.text).join("") || "";
+  if (!content) throw new Error("GEMINI_EMPTY");
+  return repairJson(content, candidate?.finishReason || "", "Gemini");
+}
+
+/** Резерв: Groq llama-3.1-8b-instant — найбільший денний ліміт токенів на безкоштовному тарифі. */
+async function generateDeckWithGroq(userPrompt: string): Promise<any> {
+  const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
+  if (!GROQ_API_KEY) throw new Error("GROQ_API_KEY не налаштовано");
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${GROQ_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "llama-3.1-8b-instant",
+      temperature: 0.5,
+      max_tokens: 6000,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    console.error("Groq error:", response.status, errText.slice(0, 300));
+    throw new Error(`GROQ_${response.status}`);
+  }
+  const data = await response.json();
+  const choice = data.choices?.[0];
+  const content = choice?.message?.content || "";
+  if (!content) throw new Error("GROQ_EMPTY");
+  return repairJson(content, choice?.finish_reason || "", "Groq");
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
@@ -371,10 +483,9 @@ serve(async (req) => {
     const { topic, slideCount = 8, audience = "" } = await req.json();
     if (!topic) throw new Error("Тема обов'язкова");
 
-    const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY не налаштовано");
+    if (!Deno.env.get("GEMINI_API_KEY") && !Deno.env.get("GROQ_API_KEY")) throw new Error("Не налаштовано жодного AI ключа");
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("Backend не налаштовано");
 
     const authHeader = req.headers.get("Authorization") || "";
@@ -386,93 +497,38 @@ serve(async (req) => {
 
     const requestedSlides = Math.max(3, Math.min(12, Number(slideCount) || 8));
     const userPrompt = `topic:${String(topic).slice(0, 220)}\naudience:${String(audience || "general").slice(0, 90)}\nslides:${requestedSlides}\nReturn compact JSON only. No objects/coordinates/notes.`;
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature: 0.45,
-            maxOutputTokens: 8192,
-            responseMimeType: "application/json",
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
-      },
-    );
 
-    if (!response.ok) {
-      if (response.status === 429) return new Response(JSON.stringify({ error: "Gemini API перевищив ліміт запитів. Спробуйте за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      if (response.status === 401 || response.status === 403) return new Response(JSON.stringify({ error: "Невірний GEMINI_API_KEY." }), { status: response.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      const errText = await response.text();
-      console.error("Gemini error:", response.status, errText);
-      throw new Error(`Gemini: ${response.status} ${errText.slice(0, 200)}`);
-    }
-
-    const data = await response.json();
-    const candidate = data.candidates?.[0];
-    const content = candidate?.content?.parts?.map((p: any) => p.text).join("") || "";
-    if (!content) throw new Error("Gemini повернув порожню відповідь");
-    const finishReason = candidate?.finishReason;
-    let deck: any;
-    try {
-      deck = JSON.parse(content);
-    } catch {
-      // Try to repair truncated JSON: extract from first { and auto-close braces/brackets
-      let s = content.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
-      const start = s.indexOf("{");
-      if (start === -1) throw new Error("Не вдалось розпарсити JSON від Gemini");
-      s = s.slice(start);
-      // Cut off at last complete object/array boundary
-      let repaired = s.replace(/,\s*([}\]])/g, "$1");
-      // Auto-close: count unmatched braces/brackets ignoring strings
-      let inStr = false, esc = false, depthC = 0, depthS = 0;
-      let lastSafe = -1;
-      for (let i = 0; i < repaired.length; i++) {
-        const ch = repaired[i];
-        if (esc) { esc = false; continue; }
-        if (ch === "\\") { esc = true; continue; }
-        if (ch === '"') { inStr = !inStr; continue; }
-        if (inStr) continue;
-        if (ch === "{") depthC++;
-        else if (ch === "}") depthC--;
-        else if (ch === "[") depthS++;
-        else if (ch === "]") depthS--;
-        if (depthC >= 0 && depthS >= 0) lastSafe = i;
-      }
-      if (inStr) repaired = repaired.slice(0, lastSafe + 1);
-      // Append missing closers
-      let tail = "";
-      // Re-count after potential trim
-      let c2 = 0, s2 = 0; inStr = false; esc = false;
-      for (const ch of repaired) {
-        if (esc) { esc = false; continue; }
-        if (ch === "\\") { esc = true; continue; }
-        if (ch === '"') { inStr = !inStr; continue; }
-        if (inStr) continue;
-        if (ch === "{") c2++;
-        else if (ch === "}") c2--;
-        else if (ch === "[") s2++;
-        else if (ch === "]") s2--;
-      }
-      // Strip trailing partial token after last complete value
-      repaired = repaired.replace(/,\s*"[^"]*"?\s*:?\s*[^,}\]]*$/, "");
-      repaired = repaired.replace(/,\s*([}\]])/g, "$1");
-      while (s2-- > 0) tail += "]";
-      while (c2-- > 0) tail += "}";
+    let deck: any = null;
+    let usedModel = "gemini-2.5-flash";
+    let geminiError: unknown = null;
+    if (Deno.env.get("GEMINI_API_KEY")) {
       try {
-        deck = JSON.parse(repaired + tail);
-        console.warn("Repaired truncated JSON. finishReason:", finishReason);
+        deck = await generateDeckWithGemini(userPrompt);
       } catch (e) {
-        throw new Error(`Не вдалось розпарсити JSON від Gemini (finishReason=${finishReason}): ${(e as Error).message}`);
+        geminiError = e;
+        console.warn("Gemini failed, switching to Groq:", (e as Error).message);
       }
     }
+    if (!deck) {
+      if (!Deno.env.get("GROQ_API_KEY")) throw geminiError || new Error("Немає доступного AI");
+      try {
+        deck = await generateDeckWithGroq(userPrompt);
+        usedModel = "groq/llama-3.1-8b-instant";
+      } catch (e) {
+        const msg = (e as Error).message || "";
+        if (msg.includes("429")) {
+          return new Response(JSON.stringify({ error: "Ліміти Gemini і Groq тимчасово вичерпані. Спробуйте за хвилину." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        if (msg.includes("401") || msg.includes("403")) {
+          return new Response(JSON.stringify({ error: "Невірний GROQ_API_KEY (резервний AI)." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        throw e;
+      }
+    }
+
     const { presentationId } = await persistDeck(supabase, user.id, deck, requestedSlides);
 
-    return new Response(JSON.stringify({ presentationId, title: deck.title }), {
+    return new Response(JSON.stringify({ presentationId, title: deck.title, model: usedModel }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
