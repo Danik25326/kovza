@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { newText, newShape, newImage, ensureIds, createBlankSlide } from "@/lib/slideHelpers";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { nanoid } from "nanoid";
-import { pollinationsUrl, hashSeed } from "@/lib/slideImage";
+import { findSlideImage, isBrokenImage } from "@/lib/slideImage";
 import { exportSlidesToPdf } from "@/lib/exportPdf";
 
 export default function Editor() {
