@@ -152,10 +152,13 @@ async function persistDeck(supabase: any, userId: string, deck: any, slideCount:
   if (pError) throw pError;
 
   const rawSlides = (Array.isArray(deck?.slides) ? deck.slides : []).slice(0, slideCount);
+  // Релевантні фото з Wikimedia Commons (безкоштовно, без ключа), паралельно для всіх слайдів.
+  const used = new Set<string>();
+  const images = await Promise.all(rawSlides.map((slide: any) =>
+    findImage([slide.imagePrompt, slide.headline, title]).catch(() => [] as string[])));
   const slides = rawSlides.map((slide: any, i: number) => {
-    // Релевантна картинка до змісту слайда — детермінований URL Pollinations (безкоштовно, без ключа).
-    const promptSource = [slide.imagePrompt, slide.headline, slide.body, title].filter(Boolean).join(" — ");
-    const generatedImage = slideImageUrl(promptSource, `${title}-${i}`);
+    const generatedImage = (images[i] || []).find((u) => !used.has(u)) || images[i]?.[0] || null;
+    if (generatedImage) used.add(generatedImage);
     const imageSide: "left" | "right" = slide.imageSide === "left" ? "left" : (slide.imageSide === "right" ? "right" : (i % 2 === 0 ? "right" : "left"));
     const sourceObjects = Array.isArray(slide.objects) && slide.objects.length ? slide.objects : buildObjectsFromSlide(deck, slide, i, imageSide);
     let normalizedObjects = sourceObjects
@@ -355,13 +358,27 @@ function createImageObject(src: string, imageSide: "left" | "right") {
   };
 }
 
-function slideImageUrl(promptSource: string, seedSource: string): string {
-  const clean = String(promptSource || "abstract business concept").replace(/\s+/g, " ").trim().slice(0, 240);
-  const full = `Modern professional presentation illustration, clean composition, no text: ${clean}`;
-  let h = 2166136261;
-  for (let i = 0; i < seedSource.length; i++) { h ^= seedSource.charCodeAt(i); h = Math.imul(h, 16777619); }
-  const seed = Math.abs(h) % 1000000;
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=768&height=768&nologo=true&model=turbo&seed=${seed}`;
+async function searchCommons(q: string): Promise<string[]> {
+  const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&gsrsearch=${encodeURIComponent(q + " filetype:bitmap")}`;
+  const r = await fetch(url, { headers: { "User-Agent": "KovzaAI/1.0 (presentation generator)" } });
+  if (!r.ok) return [];
+  const d = await r.json();
+  const pages = Object.values(d?.query?.pages || {}) as any[];
+  pages.sort((a, b) => (a.index || 0) - (b.index || 0));
+  return pages
+    .map((p) => p.imageinfo?.[0])
+    .filter((ii) => ii?.thumburl && /jpeg|png/.test(ii.mime || ""))
+    .map((ii) => ii.thumburl as string);
+}
+
+async function findImage(sources: any[]): Promise<string[]> {
+  for (const s of sources) {
+    const q = String(s || "").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 6).join(" ");
+    if (!q) continue;
+    const res = await searchCommons(q);
+    if (res.length) return res;
+  }
+  return [];
 }
 
 function repairJson(content: string, finishReason: string, source: string): any {
