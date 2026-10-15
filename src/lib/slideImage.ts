@@ -1,20 +1,24 @@
-// Швидка генерація релевантних картинок через Pollinations (безкоштовно, без ключа).
-// model=turbo — у кілька разів швидший за flux; менший розмір = менше очікування.
+// Релевантні фото з Wikimedia Commons (безкоштовно, без ключа).
 
-export function buildImagePrompt(raw: string): string {
-  const clean = (raw || "").replace(/\s+/g, " ").trim().slice(0, 180);
-  return `Modern professional presentation illustration, clean composition, no text: ${clean || "abstract business concept"}`;
+export function isBrokenImage(src?: string): boolean {
+  return !src || src.includes("pollinations.ai");
 }
 
-export function pollinationsUrl(prompt: string, seed: number): string {
-  const p = encodeURIComponent(buildImagePrompt(prompt));
-  return `https://image.pollinations.ai/prompt/${p}?width=768&height=768&nologo=true&model=turbo&seed=${seed}`;
-}
-
-export function hashSeed(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return Math.abs(h) % 1000000;
+export async function findSlideImage(query: string, skip: Set<string> = new Set()): Promise<string | null> {
+  const words = (query || "").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim().split(" ");
+  for (const n of [5, 3, 2]) {
+    const q = words.slice(0, n).join(" ");
+    if (!q) continue;
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&gsrsearch=${encodeURIComponent(q + " filetype:bitmap")}`;
+    try {
+      const d = await (await fetch(url)).json();
+      const pages = (Object.values(d?.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0));
+      const urls = pages.map((p) => p.imageinfo?.[0]).filter((ii) => ii?.thumburl && /jpeg|png/.test(ii.mime || "")).map((ii) => ii.thumburl as string);
+      const pick = urls.find((u) => !skip.has(u)) || urls[0];
+      if (pick) return pick;
+    } catch { /* try shorter */ }
+  }
+  return null;
 }
 
 /** Прогріває картинки в кеші браузера, щоб показ починався без затримки. */
@@ -29,6 +33,6 @@ export function preloadImages(urls: string[]): Promise<void> {
       img.onerror = done;
       img.src = u;
     });
-    setTimeout(resolve, 45000);
+    setTimeout(resolve, 15000);
   });
 }

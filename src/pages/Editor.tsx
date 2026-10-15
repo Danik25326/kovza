@@ -63,26 +63,32 @@ export default function Editor() {
       // ЗБЕРІГАЄТЬСЯ в базу, тому видна і в режимі показу, і в іншого користувача.
       const isOwnerEditable = !!(user && p.owner_id === user.id) || p.public_access === "edit";
       if (isOwnerEditable) {
-        loadedSlides.forEach((sl: any, originalIdx: number) => {
-          if ((sl.objects || []).some((o: any) => o.type === "image")) return;
+        const used = new Set<string>();
+        for (const [originalIdx, sl] of loadedSlides.entries()) {
+          const imgs = (sl.objects || []).filter((o: any) => o.type === "image");
+          if (imgs.length && !imgs.some((o: any) => isBrokenImage(o.src))) continue;
           const texts = (sl.objects || [])
             .filter((o: any) => o.type === "text" && o.content)
-            .map((o: any) => o.content).join(" ").slice(0, 160);
-          const promptSource = [sl.notes?.trim(), texts, p.title].filter(Boolean).join(" — ");
-          const src = pollinationsUrl(promptSource, hashSeed(`${sl.id}`));
-          const side: "left" | "right" = originalIdx % 2 === 0 ? "right" : "left";
-          const imgObj = {
-            id: nanoid(8),
-            type: "image" as const, src,
-            x: side === "right" ? 1080 : 120, y: 150,
-            width: 720, height: 720, fit: "cover" as const,
-            rotation: side === "right" ? -2 : 2,
-            animation: { type: "zoomIn" as const, category: "entrance" as const, delay: 0, duration: 700, order: 0, trigger: "click" as const },
-          };
-          const nextObjects = [imgObj, ...(sl.objects || [])];
-          setSlides((prev) => prev.map((ps) => (ps.id === sl.id && !(ps.objects || []).some((o: any) => o.type === "image") ? { ...ps, objects: nextObjects as any } : ps)));
+            .map((o: any) => o.content).join(" ");
+          const query = [sl.notes?.trim(), texts, p.title].filter(Boolean).join(" ");
+          const src = await findSlideImage(query, used) || await findSlideImage(p.title, used);
+          if (!src) continue;
+          used.add(src);
+          let nextObjects: any[];
+          if (imgs.length) {
+            nextObjects = (sl.objects || []).map((o: any) => (o.type === "image" && isBrokenImage(o.src) ? { ...o, src } : o));
+          } else {
+            const side: "left" | "right" = originalIdx % 2 === 0 ? "right" : "left";
+            nextObjects = [{
+              id: nanoid(8), type: "image", src,
+              x: side === "right" ? 1080 : 120, y: 150, width: 720, height: 720, fit: "cover",
+              rotation: side === "right" ? -2 : 2,
+              animation: { type: "zoomIn", category: "entrance", delay: 0, duration: 700, order: 0, trigger: "click" },
+            }, ...(sl.objects || [])];
+          }
+          setSlides((prev) => prev.map((ps) => (ps.id === sl.id ? { ...ps, objects: nextObjects as any } : ps)));
           supabase.from("slides").update({ objects: nextObjects as any }).eq("id", sl.id).then(() => {});
-        });
+        }
       }
     })();
   }, [id]);
