@@ -8,7 +8,7 @@ const corsHeaders = {
 
 const SYSTEM_PROMPT = `Створи українську презентацію як ДУЖЕ КОМПАКТНИЙ валідний JSON без markdown.
 Генеруй тільки зміст і візуальні промпти — НЕ генеруй objects, координати, notes або довгі тексти. Це економить токени.
-Правила: рівно потрібна кількість slides; headline до 7 слів; body до 18 слів; accent до 5 слів; imagePrompt англійською, без тексту на картинці; imageSide чергуй left/right; різні layouts.
+Правила: рівно потрібна кількість slides; headline до 7 слів; body до 18 слів; accent до 5 слів; imagePrompt — 2-4 англійські слова для пошуку реального фото по суті слайда (напр. "solar panels field"); imageSide чергуй left/right; різні layouts.
 Формат: {"title":"...","theme":{"primary":"#hex","background":"#hex","text":"#hex","font":"Inter"},"slides":[{"layout":"hero|split|stats|quote|grid","imageSide":"left|right","background":{"type":"color|gradient","value":"#hex або linear-gradient(135deg,#hex,#hex)"},"headline":"...","body":"...","accent":"...","imagePrompt":"short English visual prompt, no text"}]}`;
 
 const objectSchema = {
