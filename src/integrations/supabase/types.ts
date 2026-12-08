@@ -21,18 +21,19 @@ export type Database = {
           owner_id: string
           public_access: Database["public"]["Enums"]["share_access"]
           share_token: string
-          theme: Json
+          theme: NonNullable<Json>
           thumbnail: string | null
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           owner_id: string
           public_access?: Database["public"]["Enums"]["share_access"]
           share_token?: string
-          theme?: Json
+          theme?: NonNullable<Json>
           thumbnail?: string | null
           title?: string
           updated_at?: string
@@ -43,7 +44,7 @@ export type Database = {
           owner_id?: string
           public_access?: Database["public"]["Enums"]["share_access"]
           share_token?: string
-          theme?: Json
+          theme?: NonNullable<Json>
           thumbnail?: string | null
           title?: string
           updated_at?: string
@@ -59,6 +60,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -79,36 +81,37 @@ export type Database = {
       }
       slides: {
         Row: {
-          background: Json
+          background: NonNullable<Json>
           created_at: string
           id: string
           notes: string | null
-          objects: Json
+          objects: NonNullable<Json>
           position: number
           presentation_id: string
-          transition: Json
+          transition: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          background?: Json
+          background?: NonNullable<Json>
           created_at?: string
           id?: string
           notes?: string | null
-          objects?: Json
+          objects?: NonNullable<Json>
           position?: number
           presentation_id: string
-          transition?: Json
+          transition?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
-          background?: Json
+          background?: NonNullable<Json>
           created_at?: string
           id?: string
           notes?: string | null
-          objects?: Json
+          objects?: NonNullable<Json>
           position?: number
           presentation_id?: string
-          transition?: Json
+          transition?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: [
